@@ -20,7 +20,6 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const { exitPlayback, addToHistory } = useApp();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const retryBtnRef = useRef<HTMLButtonElement | null>(null);
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const disposedRef = useRef(false);
@@ -30,8 +29,15 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
   const isValidId = Number.isFinite(id) && id > 0;
 
+  const isFinePointer =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: fine)').matches;
+
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
-    !isValidId || (typeof navigator !== 'undefined' && !navigator.onLine) ? 'error' : 'loading'
+    !isValidId || (typeof navigator !== 'undefined' && navigator.onLine === false)
+      ? 'error'
+      : 'loading'
   );
   const [errorMsg, setErrorMsg] = useState<string>(
     !isValidId
@@ -71,35 +77,20 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
   const revealExitHintTemporarily = useCallback(() => {
     setShowExitHint(true);
+    if (!isFinePointer) return;
     if (hintTimerRef.current) {
       window.clearTimeout(hintTimerRef.current);
     }
     hintTimerRef.current = window.setTimeout(() => {
       setShowExitHint(false);
     }, 2500);
-  }, []);
+  }, [isFinePointer]);
 
-  // Lock page scroll & attempt native fullscreen on mount, dispose on unmount
+  // Lock page scroll on mount and dispose iframe cleanly on unmount
   useEffect(() => {
     disposedRef.current = false;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
-    // Attempt native fullscreen where browser policy permits
-    const el = containerRef.current as (HTMLDivElement & {
-      webkitRequestFullscreen?: () => Promise<void>;
-    }) | null;
-    if (el) {
-      if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
-      } else if (el.webkitRequestFullscreen) {
-        try {
-          el.webkitRequestFullscreen();
-        } catch {
-          // CSS fixed inset-0 fallback still fills 100vw x 100dvh
-        }
-      }
-    }
 
     revealExitHintTemporarily();
 
@@ -138,24 +129,18 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     };
   }, [isValidId, mediaType, id, safeSeason, safeEpisode]);
 
-  // Timeout & online/offline monitoring for graceful loading failure handling
+  // Ensure iframe becomes interactive quickly on mobile even if subresources delay onLoad
   useEffect(() => {
     if (!isValidId) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setStatus('error');
       setErrorMsg('You appear to be offline. Reconnect to load the Cinezo stream.');
       return;
     }
 
-    const timeoutId = window.setTimeout(() => {
-      setStatus((curr) => {
-        if (curr === 'loading') {
-          setErrorMsg('Cinezo player took too long to respond. Please retry.');
-          return 'error';
-        }
-        return curr;
-      });
-    }, 20000);
+    const revealTimer = window.setTimeout(() => {
+      setStatus((curr) => (curr === 'loading' ? 'ready' : curr));
+    }, 2500);
 
     const handleOffline = () => {
       setStatus('error');
@@ -164,7 +149,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
     window.addEventListener('offline', handleOffline);
     return () => {
-      window.clearTimeout(timeoutId);
+      window.clearTimeout(revealTimer);
       window.removeEventListener('offline', handleOffline);
     };
   }, [isValidId, reloadNonce, embedUrl]);
@@ -215,7 +200,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   }, [handleExit, revealExitHintTemporarily]);
 
   const handleRetry = () => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setErrorMsg('Still offline. Please check your network connection.');
       setStatus('error');
       return;
@@ -226,10 +211,8 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
   return (
     <div
-      ref={containerRef}
       onMouseMove={revealExitHintTemporarily}
-      onTouchStart={revealExitHintTemporarily}
-      className="fixed inset-0 z-50 w-screen h-dvh bg-black overflow-hidden select-none"
+      className="player-viewport z-50 bg-black overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label={titleLabel || 'Cinezo Fullscreen Video Player'}
@@ -241,12 +224,15 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           key={`${embedUrl}-${reloadNonce}`}
           src={embedUrl}
           title={titleLabel || 'Cinezo Video Player'}
-          className="w-full h-full border-0 block"
+          className="w-full h-full border-0 block bg-black"
+          loading="eager"
           allowFullScreen
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope; clipboard-write; web-share"
           onLoad={() => {
             setStatus('ready');
-            iframeRef.current?.focus();
+            if (isFinePointer) {
+              iframeRef.current?.focus();
+            }
           }}
           onError={() => {
             setErrorMsg('Cinezo failed to load this video stream.');
@@ -255,16 +241,16 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         />
       )}
 
-      {/* Minimal Auto-Hiding Back Control (Desktop / Mobile / Android TV Focusable) */}
+      {/* Minimal Back Control (Always reachable on touch devices, auto-hides on desktop idle) */}
       {status !== 'error' && (
         <button
           ref={exitBtnRef}
           type="button"
           onClick={handleExit}
           aria-label="Exit fullscreen playback"
-          className={`fixed top-4 left-4 z-30 flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/75 hover:bg-white hover:text-black text-white text-xs font-medium border border-white/15 backdrop-blur-md shadow-xl transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer ${
-            showExitHint || status === 'loading'
-              ? 'opacity-90 pointer-events-auto'
+          className={`player-back-pos fixed z-30 flex items-center gap-2 px-3.5 py-2 rounded-full bg-black/75 hover:bg-white hover:text-black text-white text-xs font-medium border border-white/15 backdrop-blur-md shadow-xl transition-all duration-300 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer ${
+            !isFinePointer || showExitHint || status === 'loading'
+              ? 'opacity-85 pointer-events-auto'
               : 'opacity-0 pointer-events-none'
           }`}
         >
@@ -273,9 +259,9 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         </button>
       )}
 
-      {/* Minimal Loading Overlay */}
+      {/* Brief Non-Blocking Loading Overlay */}
       {status === 'loading' && (
-        <div className="absolute inset-0 z-20 bg-[#0a0a0a] flex flex-col items-center justify-center gap-3 px-6 text-center pointer-events-none">
+        <div className="absolute inset-0 z-20 bg-[#0a0a0a] flex flex-col items-center justify-center gap-3 px-6 text-center pointer-events-none select-none">
           <Loader2 className="w-9 h-9 text-white animate-spin" />
           {titleLabel && (
             <p className="font-display font-semibold text-base sm:text-lg text-white max-w-md line-clamp-1">
@@ -286,9 +272,9 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         </div>
       )}
 
-      {/* Graceful Error State (Android TV D-pad Friendly) */}
+      {/* Graceful Error State (Mobile & Android TV D-pad Friendly) */}
       {status === 'error' && (
-        <div className="absolute inset-0 z-40 bg-[#0a0a0a] flex flex-col items-center justify-center p-6 text-center">
+        <div className="absolute inset-0 z-40 bg-[#0a0a0a] flex flex-col items-center justify-center p-6 text-center select-none">
           <div className="max-w-md w-full rounded-2xl bg-[#141414] border border-white/10 p-6 space-y-5 shadow-2xl">
             <div className="w-12 h-12 rounded-full bg-white/8 border border-white/10 text-white flex items-center justify-center mx-auto">
               <AlertTriangle className="w-5 h-5" />

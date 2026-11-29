@@ -89,7 +89,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
         onClick={handleWatchNow}
         aria-label={`Watch ${title}`}
         title="Watch now"
-        className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white text-black opacity-0 shadow-lg transition duration-200 group-hover:opacity-100 group-focus-within:opacity-100 hover:scale-110 cursor-pointer"
+        className="pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-white text-black opacity-0 shadow-lg transition duration-200 group-hover:opacity-100 group-focus-within:opacity-100 hover:scale-110 cursor-pointer"
       >
         <Play size={12} className="fill-black ml-0.5" />
       </button>
