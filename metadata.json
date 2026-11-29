@@ -1,0 +1,6 @@
+{
+  "name": "NoirX – Watch Movies, TV Shows & Anime Free",
+  "description": "High-fidelity clone of NoirX.me: stream and discover movies, TV shows, and anime with real-time TMDB metadata, HD trailers, multi-server streaming, and watchlists.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

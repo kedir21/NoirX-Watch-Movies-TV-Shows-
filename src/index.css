@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-display: "Syne", "DM Sans", sans-serif;
+  --font-script: "Great Vibes", cursive;
+}
+
+html,
+body,
+#root {
+  color: #fff;
+  background: #0a0a0a;
+  min-height: 100%;
+}
+
+body {
+  font-family: "DM Sans", system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+
+.hide-scroll,
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.hide-scroll::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.row-scroll {
+  scroll-behavior: smooth;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.row-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.glass-nav {
+  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(22px);
+  background: rgba(18, 18, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+.hero-fade {
+  background: linear-gradient(
+    90deg,
+    rgba(10, 10, 10, 0.92),
+    rgba(10, 10, 10, 0.55) 42%,
+    rgba(10, 10, 10, 0.12) 72%,
+    rgba(10, 10, 10, 0)
+  );
+}
+
+.hero-bottom {
+  background: linear-gradient(transparent, #0a0a0a 92%);
+}
+
+.poster-shadow {
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+
+.rank-num {
+  color: transparent;
+  -webkit-text-stroke: 2px rgba(255, 255, 255, 0.22);
+  letter-spacing: -0.08em;
+  -webkit-user-select: none;
+  user-select: none;
+  font-family: "Syne", sans-serif;
+  font-size: 7.4rem;
+  font-weight: 800;
+  line-height: 0.8;
+}
+
+@media (max-width: 768px) {
+  .rank-num {
+    font-size: 4.6rem;
+  }
+}
