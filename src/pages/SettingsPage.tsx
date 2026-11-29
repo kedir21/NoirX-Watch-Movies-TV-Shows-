@@ -2,11 +2,13 @@ import React, { useState } from 'react';
 import { User, Palette, Play, History, Key, Trash2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TMDB_KEY, getTmdbApiKey, setTmdbApiKey, getPosterUrl } from '../services/tmdb';
+import { VIDEO_SOURCES } from '../services/streaming';
 
 type SettingsTab = 'account' | 'appearance' | 'player' | 'history';
 
 export const SettingsPage: React.FC = () => {
-  const { history, clearHistory, watchlist, navigate, showToast } = useApp();
+  const { history, clearHistory, watchlist, navigate, showToast, videoSource, setVideoSource, prefer4k, setPrefer4k } =
+    useApp();
   const [tab, setTab] = useState<SettingsTab>('account');
   const [apiKeyInput, setApiKeyInput] = useState(() => {
     const current = getTmdbApiKey();
@@ -149,23 +151,73 @@ export const SettingsPage: React.FC = () => {
           {tab === 'player' && (
             <div>
               <h2 className="font-display text-2xl font-semibold">Player</h2>
-              <p className="mt-1 text-sm text-white/45">Exclusive fullscreen playback configuration.</p>
+              <p className="mt-1 text-sm text-white/45">Choose your default video source and playback quality.</p>
 
-              <div className="mt-6 max-w-md rounded-2xl border border-white/8 bg-[#141414] p-6 space-y-4">
-                <div className="flex items-center justify-between">
+              <div className="mt-6 space-y-4 max-w-lg">
+                <div className="rounded-2xl border border-white/8 bg-[#141414] p-6 space-y-4">
                   <div>
-                    <p className="text-xs uppercase tracking-widest text-white/40">Video Source</p>
-                    <h3 className="mt-1 text-base font-semibold text-white">Cinezo Fullscreen Player</h3>
+                    <p className="text-xs uppercase tracking-widest text-white/40">Default Video Source</p>
+                    <p className="mt-1 text-xs text-white/50">
+                      You can also switch between sources directly before pressing Watch now.
+                    </p>
                   </div>
-                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-black">
-                    Exclusive
-                  </span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {VIDEO_SOURCES.map((src) => {
+                      const active = videoSource === src.id;
+                      return (
+                        <button
+                          key={src.id}
+                          type="button"
+                          onClick={() => {
+                            setVideoSource(src.id);
+                            showToast(`Default source set to ${src.name}`, 'success');
+                          }}
+                          className={`rounded-xl border p-4 text-left transition cursor-pointer ${
+                            active
+                              ? 'border-white bg-white text-black'
+                              : 'border-white/10 bg-[#0a0a0a] text-white hover:border-white/25'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-semibold">{src.name}</span>
+                            {active && (
+                              <span className="rounded-full bg-black/15 px-2 py-0.5 text-[10px] font-medium">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-1 text-[11px] ${
+                              active ? 'text-black/70' : 'text-white/45'
+                            }`}
+                          >
+                            {src.tagline}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <p className="text-xs text-white/50 leading-relaxed">
-                  Movies and TV episodes launch directly in a 100% fullscreen Cinezo iframe with autoplay enabled and hardware Back support.
-                </p>
-                <div className="border-t border-white/8 pt-3 text-xs text-white/45">
-                  Subtitle and audio track options are controlled directly inside the Cinezo player.
+
+                <div className="rounded-2xl border border-white/8 bg-[#141414] p-6 flex items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-medium text-white">Prefer 4K Playback (VidQueen)</h3>
+                    <p className="mt-1 text-xs text-white/45">
+                      Request 2160p streams when supported, or fall back to 1080p.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPrefer4k(!prefer4k)}
+                    className={`rounded-full px-4 py-1.5 text-xs font-medium transition cursor-pointer shrink-0 ${
+                      prefer4k
+                        ? 'bg-white text-black'
+                        : 'border border-white/15 bg-white/8 text-white/75'
+                    }`}
+                  >
+                    {prefer4k ? 'On (4K)' : '1080p'}
+                  </button>
                 </div>
               </div>
             </div>

@@ -45,7 +45,7 @@ export const Footer: React.FC = () => {
       </div>
 
       <p className="max-w-2xl text-xs leading-relaxed">
-        NoirX does not host or store any media files. Titles, posters, and metadata come from TMDB. Playback is provided exclusively by Cinezo.
+        NoirX does not host or store any media files. Titles, posters, and metadata come from TMDB. Playback is provided via VidQueen and VidGold embeds.
       </p>
       <p className="mt-4 text-xs">© {new Date().getFullYear()} NoirX · Film data by TMDB</p>
     </footer>

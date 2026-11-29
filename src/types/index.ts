@@ -102,6 +102,8 @@ export interface WatchProviderInfo {
   logo_path: string;
 }
 
+export type VideoSource = 'vidqueen' | 'vidgold';
+
 export interface WatchlistEntry {
   item: MediaItem;
   addedAt: number;
@@ -113,6 +115,8 @@ export interface HistoryEntry {
   season?: number;
   episode?: number;
   progressPct?: number;
+  currentTime?: number;
+  duration?: number;
 }
 
 export type AppRoute =
@@ -123,4 +127,11 @@ export type AppRoute =
   | { type: 'watchlist' }
   | { type: 'settings' }
   | { type: 'details'; mediaType: 'movie' | 'tv'; id: number }
-  | { type: 'watch'; mediaType: 'movie' | 'tv'; id: number; season?: number; episode?: number };
+  | {
+      type: 'watch';
+      mediaType: 'movie' | 'tv';
+      id: number;
+      season?: number;
+      episode?: number;
+      source?: VideoSource;
+    };

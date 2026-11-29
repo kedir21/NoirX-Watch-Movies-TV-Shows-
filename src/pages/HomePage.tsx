@@ -16,7 +16,7 @@ import { useApp } from '../context/AppContext';
 import { Play } from 'lucide-react';
 
 export const HomePage: React.FC = () => {
-  const { navigate, history } = useApp();
+  const { navigate, history, videoSource } = useApp();
   const [trendingMovies, setTrendingMovies] = useState<MediaItem[]>([]);
   const [trendingTV, setTrendingTV] = useState<MediaItem[]>([]);
   const [popularMovies, setPopularMovies] = useState<MediaItem[]>([]);
@@ -73,6 +73,7 @@ export const HomePage: React.FC = () => {
                         id: entry.item.id,
                         season: entry.season || 1,
                         episode: entry.episode || 1,
+                        source: videoSource,
                       })
                     }
                     className="group relative w-[230px] shrink-0 overflow-hidden rounded-xl bg-white/5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"

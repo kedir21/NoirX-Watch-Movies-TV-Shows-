@@ -12,6 +12,7 @@ import {
   getTitleLogoUrl,
   getCertification,
 } from '../services/tmdb';
+import { VIDEO_SOURCES } from '../services/streaming';
 import { CastMember, MediaItem, Season } from '../types';
 import { MediaRow } from '../components/MediaRow';
 
@@ -21,7 +22,8 @@ interface MediaDetailPageProps {
 }
 
 export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id }) => {
-  const { navigate, addToWatchlist, isInWatchlist, history, showToast } = useApp();
+  const { navigate, addToWatchlist, isInWatchlist, history, showToast, videoSource, setVideoSource } =
+    useApp();
 
   const [details, setDetails] = useState<MediaItem | null>(null);
   const [cast, setCast] = useState<CastMember[]>([]);
@@ -92,6 +94,7 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
       id,
       season: mediaType === 'tv' ? seasonNum : undefined,
       episode: mediaType === 'tv' ? episodeNum : undefined,
+      source: videoSource,
     });
   };
 
@@ -121,6 +124,7 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
   const historyMatch = history.find((h) => h.item.id === details.id);
   const resumeSeason = historyMatch?.season || currentSeason || 1;
   const resumeEpisode = historyMatch?.episode || 1;
+  const activeSourceMeta = VIDEO_SOURCES.find((s) => s.id === videoSource) || VIDEO_SOURCES[0];
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] pb-16">
@@ -198,9 +202,33 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
             <p className="mb-2 text-xs italic text-white/55">“{details.tagline}”</p>
           )}
 
-          <p className="mb-6 text-sm leading-relaxed text-white/75 line-clamp-4">
+          <p className="mb-5 text-sm leading-relaxed text-white/75 line-clamp-4">
             {details.overview || 'No synopsis available for this title.'}
           </p>
+
+          {/* Video Source Selector Before Play */}
+          <div className="mb-4 flex flex-wrap items-center gap-2.5">
+            <span className="text-[10px] uppercase tracking-[0.2em] text-white/45">
+              Video Source
+            </span>
+            <div className="inline-flex items-center rounded-full border border-white/15 bg-black/55 p-0.5 backdrop-blur-md">
+              {VIDEO_SOURCES.map((src) => (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => setVideoSource(src.id)}
+                  className={`rounded-full px-3.5 py-1 text-xs transition cursor-pointer ${
+                    videoSource === src.id
+                      ? 'bg-white text-black font-medium'
+                      : 'text-white/70 hover:text-white'
+                  }`}
+                >
+                  {src.name}
+                </button>
+              ))}
+            </div>
+            <span className="text-[11px] text-white/40">{activeSourceMeta.tagline}</span>
+          </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -251,7 +279,7 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
               <div>
                 <p className="mb-1 flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.22em] text-white/40">
                   <span className="inline-block h-3 w-px bg-white/70" />
-                  <span>Cinezo Fullscreen</span>
+                  <span>{activeSourceMeta.name} Stream</span>
                 </p>
                 <h2 className="font-display text-2xl font-semibold text-white">Episodes</h2>
               </div>
@@ -318,7 +346,7 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
                           {ep.name || `Episode ${ep.episode_number}`}
                         </h3>
                         <p className="mt-1 line-clamp-2 text-xs text-white/45">
-                          {ep.overview || 'Stream in fullscreen on Cinezo.'}
+                          {ep.overview || `Stream in fullscreen on ${activeSourceMeta.name}.`}
                         </p>
                       </div>
                     </button>
@@ -366,8 +394,8 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
                   </div>
                 ) : null}
                 <div className="flex justify-between py-1">
-                  <span className="text-white/45">Player</span>
-                  <span className="text-white">Cinezo</span>
+                  <span className="text-white/45">Source</span>
+                  <span className="text-white">{activeSourceMeta.name}</span>
                 </div>
               </div>
             </div>
