@@ -2,6 +2,7 @@ import React from 'react';
 import { Search, Home, Film, Tv, Compass, Bookmark, Settings } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { AppRoute } from '../types';
+import { NoirXLogo } from './NoirXLogo';
 
 export const Navbar: React.FC = () => {
   const { route, navigate, watchlist, setSearchOpen } = useApp();
@@ -63,17 +64,15 @@ export const Navbar: React.FC = () => {
           );
         })}
 
-        {/* Center NoirX Emblem */}
+        {/* Center NoirX Logo & Title */}
         <button
           type="button"
           onClick={() => navigate({ type: 'home' })}
           aria-label="NoirX Home"
           title="NoirX"
-          className="mx-1.5 flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+          className="mx-1.5 flex h-9 items-center justify-center rounded-full px-2 hover:bg-white/10 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
         >
-          <span className="font-display text-lg font-extrabold tracking-tighter text-white leading-none">
-            N<span className="text-white/50">X</span>
-          </span>
+          <NoirXLogo size="sm" showText />
         </button>
 
         {rightItems.map((item) => {

@@ -1,16 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, AlertTriangle, Loader2, RefreshCw, ArrowRightLeft } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getEmbedUrl, VIDQUEEN_ORIGIN, VIDEO_SOURCES } from '../services/streaming';
+import { getEmbedUrl } from '../services/streaming';
 import { fetchMediaDetails } from '../services/tmdb';
-import { MediaItem, VideoSource } from '../types';
+import { NoirXLogo } from './NoirXLogo';
 
 interface FullscreenPlayerProps {
   mediaType: 'movie' | 'tv';
   id: number;
   season?: number;
   episode?: number;
-  source?: VideoSource;
 }
 
 export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
@@ -18,23 +17,14 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   id,
   season = 1,
   episode = 1,
-  source,
 }) => {
-  const { exitPlayback, addToHistory, history, videoSource, setVideoSource, prefer4k } = useApp();
-
-  const activeSource: VideoSource = source || videoSource;
-  const fallbackSource: VideoSource = activeSource === 'vidqueen' ? 'vidgold' : 'vidqueen';
-  const activeSourceMeta = VIDEO_SOURCES.find((s) => s.id === activeSource) || VIDEO_SOURCES[0];
-  const fallbackSourceMeta = VIDEO_SOURCES.find((s) => s.id === fallbackSource) || VIDEO_SOURCES[1];
+  const { exitPlayback, addToHistory } = useApp();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const retryBtnRef = useRef<HTMLButtonElement | null>(null);
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const disposedRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
-  const detailsRef = useRef<MediaItem | null>(null);
-  const restoredPositionRef = useRef(false);
-  const lastSavedTickRef = useRef(0);
 
   const safeSeason = Math.max(1, Math.floor(Number(season) || 1));
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
@@ -60,11 +50,11 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const [titleLabel, setTitleLabel] = useState<string>('');
 
   const embedUrl = isValidId
-    ? getEmbedUrl(activeSource, mediaType, id, safeSeason, safeEpisode, {
-        autoplay: true,
-        autonext: true,
-        prefer4k,
-      })
+    ? getEmbedUrl(
+        id,
+        mediaType === 'tv' ? safeSeason : undefined,
+        mediaType === 'tv' ? safeEpisode : undefined
+      )
     : 'about:blank';
 
   const disposeIframe = useCallback(() => {
@@ -104,7 +94,6 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   // Lock page scroll on mount and dispose iframe cleanly on unmount
   useEffect(() => {
     disposedRef.current = false;
-    restoredPositionRef.current = false;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
@@ -117,7 +106,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       }
       disposeIframe();
     };
-  }, [disposeIframe, revealExitHintTemporarily, activeSource, id, safeSeason, safeEpisode]);
+  }, [disposeIframe, revealExitHintTemporarily, id, safeSeason, safeEpisode]);
 
   // Quietly fetch metadata & record watch history without blocking stream load
   useEffect(() => {
@@ -126,7 +115,6 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     fetchMediaDetails(mediaType, id)
       .then((details) => {
         if (!active || !details) return;
-        detailsRef.current = details;
         const name = details.title || details.name || '';
         setTitleLabel(
           mediaType === 'tv' && name
@@ -136,7 +124,8 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         addToHistory(
           details,
           mediaType === 'tv' ? safeSeason : undefined,
-          mediaType === 'tv' ? safeEpisode : undefined
+          mediaType === 'tv' ? safeEpisode : undefined,
+          15
         );
       })
       .catch(() => {});
@@ -144,91 +133,6 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       active = false;
     };
   }, [isValidId, mediaType, id, safeSeason, safeEpisode]);
-
-  // VidQueen PLAYER_EVENT listener for continue watching progress, resume SET_TIME, and TV completion
-  useEffect(() => {
-    if (activeSource !== 'vidqueen') return;
-
-    const handleMessage = (e: MessageEvent) => {
-      if (e.origin !== VIDQUEEN_ORIGIN) return;
-      const msg = e.data;
-      if (!msg || msg.type !== 'PLAYER_EVENT' || !msg.data) return;
-
-      const {
-        event,
-        currentTime,
-        duration,
-        season: eventSeason,
-        episode: eventEpisode,
-      } = msg.data as {
-        event?: string;
-        currentTime?: number;
-        duration?: number;
-        tmdbId?: number;
-        mediaType?: 'movie' | 'tv';
-        season?: number;
-        episode?: number;
-      };
-
-      const item = detailsRef.current;
-      const effectiveSeason = eventSeason || safeSeason;
-      const effectiveEpisode = eventEpisode || safeEpisode;
-
-      // Resume from saved position once when playback starts
-      if (event === 'play' && !restoredPositionRef.current) {
-        restoredPositionRef.current = true;
-        const match = history.find((h) => h.item.id === id);
-        const sameEpisode =
-          mediaType !== 'tv' ||
-          (match?.season === effectiveSeason && match?.episode === effectiveEpisode);
-
-        if (
-          sameEpisode &&
-          match?.currentTime &&
-          match.currentTime > 10 &&
-          (!match.duration || match.currentTime < match.duration - 15)
-        ) {
-          iframeRef.current?.contentWindow?.postMessage(
-            { type: 'SET_TIME', time: Math.floor(match.currentTime) },
-            VIDQUEEN_ORIGIN
-          );
-        }
-      }
-
-      // Persist progress on timeupdate (throttled every 5s), pause, seeked, or ended
-      if (
-        item &&
-        typeof currentTime === 'number' &&
-        typeof duration === 'number' &&
-        duration > 0
-      ) {
-        const now = Date.now();
-        if (
-          event === 'pause' ||
-          event === 'seeked' ||
-          event === 'ended' ||
-          (event === 'timeupdate' && now - lastSavedTickRef.current > 5000)
-        ) {
-          lastSavedTickRef.current = now;
-          const pct =
-            event === 'ended'
-              ? 100
-              : Math.min(99, Math.max(1, Math.round((currentTime / duration) * 100)));
-          addToHistory(
-            item,
-            mediaType === 'tv' ? effectiveSeason : undefined,
-            mediaType === 'tv' ? effectiveEpisode : undefined,
-            pct,
-            currentTime,
-            duration
-          );
-        }
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [activeSource, id, mediaType, safeSeason, safeEpisode, history, addToHistory]);
 
   // Ensure iframe becomes interactive quickly on mobile even if subresources delay onLoad
   useEffect(() => {
@@ -310,27 +214,21 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     setReloadNonce((n) => n + 1);
   };
 
-  const handleSwitchSource = () => {
-    setVideoSource(fallbackSource);
-    setStatus('loading');
-    setReloadNonce((n) => n + 1);
-  };
-
   return (
     <div
       onMouseMove={revealExitHintTemporarily}
       className="player-viewport z-50 bg-black overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={titleLabel || `${activeSourceMeta.name} Fullscreen Video Player`}
+      aria-label={titleLabel || 'Noir X Player'}
     >
-      {/* Fullscreen 100% x 100% Unsandboxed Iframe */}
+      {/* Fullscreen 100% x 100% Noir X Player Iframe */}
       {isValidId && status !== 'error' && (
         <iframe
           ref={iframeRef}
           key={`${embedUrl}-${reloadNonce}`}
           src={embedUrl}
-          title={titleLabel || `${activeSourceMeta.name} Video Player`}
+          title="Noir X Player"
           className="w-full h-full border-0 block bg-black"
           loading="eager"
           allowFullScreen
@@ -342,7 +240,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
             }
           }}
           onError={() => {
-            setErrorMsg(`${activeSourceMeta.name} failed to load this video stream.`);
+            setErrorMsg('Unable to load the video stream.');
             setStatus('error');
           }}
         />
@@ -369,17 +267,18 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       {/* Brief Non-Blocking Loading Overlay */}
       {status === 'loading' && (
         <div className="absolute inset-0 z-20 bg-[#0a0a0a] flex flex-col items-center justify-center gap-3 px-6 text-center pointer-events-none select-none">
-          <Loader2 className="w-9 h-9 text-white animate-spin" />
+          <NoirXLogo size="md" showText={false} />
+          <Loader2 className="w-7 h-7 text-white animate-spin" />
           {titleLabel && (
             <p className="font-display font-semibold text-base sm:text-lg text-white max-w-md line-clamp-1">
               {titleLabel}
             </p>
           )}
-          <p className="text-xs text-white/45">Loading {activeSourceMeta.name}...</p>
+          <p className="text-xs text-white/45">Starting Noir X Player...</p>
         </div>
       )}
 
-      {/* Graceful Error State with Instant Backup Source Switch */}
+      {/* Graceful Error State */}
       {status === 'error' && (
         <div className="absolute inset-0 z-40 bg-[#0a0a0a] flex flex-col items-center justify-center p-6 text-center select-none">
           <div className="max-w-md w-full rounded-2xl bg-[#141414] border border-white/10 p-6 space-y-5 shadow-2xl">
@@ -396,34 +295,23 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-1">
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
               {isValidId && (
-                <>
-                  <button
-                    ref={retryBtnRef}
-                    type="button"
-                    onClick={handleRetry}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-black text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                    <span>Retry</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleSwitchSource}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-                  >
-                    <ArrowRightLeft className="w-4 h-4" />
-                    <span>Try {fallbackSourceMeta.name}</span>
-                  </button>
-                </>
+                <button
+                  ref={retryBtnRef}
+                  type="button"
+                  onClick={handleRetry}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-black text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Retry Stream</span>
+                </button>
               )}
 
               <button
                 type="button"
                 onClick={handleExit}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/15 text-white/80 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Go Back</span>
