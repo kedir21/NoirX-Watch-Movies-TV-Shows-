@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getEmbedUrl } from '../services/streaming';
 import { fetchMediaDetails } from '../services/tmdb';
+import { MediaItem } from '../types';
 import { NoirXLogo } from './NoirXLogo';
 
 interface FullscreenPlayerProps {
@@ -18,13 +19,15 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   season = 1,
   episode = 1,
 }) => {
-  const { exitPlayback, addToHistory } = useApp();
+  const { exitPlayback, addToHistory, history } = useApp();
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const retryBtnRef = useRef<HTMLButtonElement | null>(null);
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const disposedRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
+  const detailsRef = useRef<MediaItem | null>(null);
+  const lastSavedTickRef = useRef(0);
 
   const safeSeason = Math.max(1, Math.floor(Number(season) || 1));
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
@@ -49,12 +52,27 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const [showExitHint, setShowExitHint] = useState(true);
   const [titleLabel, setTitleLabel] = useState<string>('');
 
+  // Capture initial resume progress once per media/episode mount so live timeupdate saves never reload the iframe
+  const initialProgress = useMemo(() => {
+    const match = history.find((h) => h.item.id === id);
+    if (!match?.currentTime || match.currentTime <= 10) return undefined;
+    if (match.duration && match.currentTime >= match.duration - 15) return undefined;
+    if (mediaType === 'tv' && (match.season !== safeSeason || match.episode !== safeEpisode)) {
+      return undefined;
+    }
+    return Math.floor(match.currentTime);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, mediaType, safeSeason, safeEpisode]);
+
   const embedUrl = isValidId
-    ? getEmbedUrl(
-        id,
-        mediaType === 'tv' ? safeSeason : undefined,
-        mediaType === 'tv' ? safeEpisode : undefined
-      )
+    ? getEmbedUrl(mediaType, id, safeSeason, safeEpisode, {
+        autoplay: true,
+        color: 'FFFFFF',
+        progress: initialProgress,
+        nextEpisode: true,
+        episodeSelector: true,
+        autoplayNextEpisode: true,
+      })
     : 'about:blank';
 
   const disposeIframe = useCallback(() => {
@@ -115,6 +133,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     fetchMediaDetails(mediaType, id)
       .then((details) => {
         if (!active || !details) return;
+        detailsRef.current = details;
         const name = details.title || details.name || '';
         setTitleLabel(
           mediaType === 'tv' && name
@@ -124,8 +143,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         addToHistory(
           details,
           mediaType === 'tv' ? safeSeason : undefined,
-          mediaType === 'tv' ? safeEpisode : undefined,
-          15
+          mediaType === 'tv' ? safeEpisode : undefined
         );
       })
       .catch(() => {});
@@ -133,6 +151,65 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       active = false;
     };
   }, [isValidId, mediaType, id, safeSeason, safeEpisode]);
+
+  // Listen for Vidy postMessage JSON events (timeupdate, play, pause, ended)
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
+      if (typeof event.data !== 'string') return;
+      try {
+        const payload = JSON.parse(event.data) as {
+          event?: string;
+          type?: string;
+          currentTime?: number;
+          duration?: number;
+          season?: number;
+          episode?: number;
+        };
+
+        const item = detailsRef.current;
+        if (!item) return;
+
+        if (
+          (payload.event === 'timeupdate' ||
+            payload.event === 'play' ||
+            payload.event === 'pause' ||
+            payload.event === 'ended') &&
+          typeof payload.currentTime === 'number'
+        ) {
+          const now = Date.now();
+          if (payload.event === 'timeupdate' && now - lastSavedTickRef.current < 4000) {
+            return;
+          }
+          lastSavedTickRef.current = now;
+
+          const duration = typeof payload.duration === 'number' ? payload.duration : 0;
+          const pct =
+            payload.event === 'ended'
+              ? 100
+              : duration > 0
+              ? Math.min(99, Math.max(1, Math.round((payload.currentTime / duration) * 100)))
+              : undefined;
+
+          addToHistory(
+            item,
+            mediaType === 'tv' ? payload.season || safeSeason : undefined,
+            mediaType === 'tv' ? payload.episode || safeEpisode : undefined,
+            pct,
+            payload.currentTime,
+            duration || undefined
+          );
+        }
+      } catch {
+        // ignore non-JSON or unrelated postMessage payloads
+      }
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [mediaType, safeSeason, safeEpisode, addToHistory]);
 
   // Ensure iframe becomes interactive quickly on mobile even if subresources delay onLoad
   useEffect(() => {
@@ -222,17 +299,19 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       aria-modal="true"
       aria-label={titleLabel || 'Noir X Player'}
     >
-      {/* Fullscreen 100% x 100% Noir X Player Iframe */}
+      {/* Fullscreen 100% x 100% Vidy Iframe with default autoplay and fullscreen * permissions */}
       {isValidId && status !== 'error' && (
         <iframe
           ref={iframeRef}
           key={`${embedUrl}-${reloadNonce}`}
           src={embedUrl}
+          width="100%"
+          height="100%"
           title="Noir X Player"
           className="w-full h-full border-0 block bg-black"
           loading="eager"
           allowFullScreen
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allow="encrypted-media; autoplay *; fullscreen *"
           onLoad={() => {
             setStatus('ready');
             if (isFinePointer) {

@@ -113,6 +113,8 @@ export interface HistoryEntry {
   season?: number;
   episode?: number;
   progressPct?: number;
+  currentTime?: number;
+  duration?: number;
 }
 
 export type AppRoute =

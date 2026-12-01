@@ -10,7 +10,14 @@ interface AppContextType {
   removeFromWatchlist: (id: number) => void;
   isInWatchlist: (id: number) => boolean;
   history: HistoryEntry[];
-  addToHistory: (item: MediaItem, season?: number, episode?: number, progressPct?: number) => void;
+  addToHistory: (
+    item: MediaItem,
+    season?: number,
+    episode?: number,
+    progressPct?: number,
+    currentTime?: number,
+    duration?: number
+  ) => void;
   clearHistory: () => void;
   searchOpen: boolean;
   setSearchOpen: (open: boolean) => void;
@@ -216,16 +223,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return watchlist.some((w) => w.item.id === id);
   };
 
-  const addToHistory = (item: MediaItem, season?: number, episode?: number, progressPct = 15) => {
+  const addToHistory = (
+    item: MediaItem,
+    season?: number,
+    episode?: number,
+    progressPct?: number,
+    currentTime?: number,
+    duration?: number
+  ) => {
     setHistory((prev) => {
+      const existing = prev.find((h) => h.item.id === item.id);
       const filtered = prev.filter((h) => h.item.id !== item.id);
+      const computedPct =
+        duration && duration > 0 && currentTime !== undefined
+          ? Math.min(100, Math.max(1, Math.round((currentTime / duration) * 100)))
+          : progressPct ?? existing?.progressPct ?? 15;
+
       return [
         {
           item,
           lastWatchedAt: Date.now(),
-          season,
-          episode,
-          progressPct,
+          season: season ?? existing?.season,
+          episode: episode ?? existing?.episode,
+          progressPct: computedPct,
+          currentTime: currentTime ?? existing?.currentTime,
+          duration: duration ?? existing?.duration,
         },
         ...filtered,
       ].slice(0, 30);

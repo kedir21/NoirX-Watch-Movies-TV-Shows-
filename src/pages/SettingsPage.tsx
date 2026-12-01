@@ -163,10 +163,10 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-white/50 leading-relaxed">
-                  Movies and TV episodes stream in dedicated fullscreen mode with automatic episode routing and mobile touch controls.
+                  Movies and TV episodes launch in fullscreen mode with autoplay enabled, automatic next-episode controls, and watch progress sync.
                 </p>
                 <div className="border-t border-white/8 pt-3 text-xs text-white/45">
-                  Quality, subtitles, and audio options are controlled inside the player.
+                  Subtitles, quality, and episode selector controls are built directly into the player.
                 </div>
               </div>
             </div>
