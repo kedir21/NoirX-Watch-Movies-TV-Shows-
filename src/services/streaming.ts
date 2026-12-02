@@ -1,6 +1,31 @@
+import { VideoSource } from '../types';
+
+export const VIDSTUCK_ORIGIN = 'https://vidstuck.cc';
 export const VIDY_ORIGIN = 'https://vidy.st';
 
-export interface VidyEmbedOptions {
+export interface VideoSourceOption {
+  id: VideoSource;
+  name: string;
+  origin: string;
+  tagline: string;
+}
+
+export const VIDEO_SOURCES: VideoSourceOption[] = [
+  {
+    id: 'vidstuck',
+    name: 'VidStuck',
+    origin: VIDSTUCK_ORIGIN,
+    tagline: 'Default · Fast Multi-Server Stream',
+  },
+  {
+    id: 'vidy',
+    name: 'Vidy',
+    origin: VIDY_ORIGIN,
+    tagline: 'Autoplay · Episode Selector · Resume',
+  },
+];
+
+export interface EmbedOptions {
   autoplay?: boolean;
   progress?: number;
   color?: string;
@@ -10,15 +35,22 @@ export interface VidyEmbedOptions {
 }
 
 export function getEmbedUrl(
+  source: VideoSource,
   mediaType: 'movie' | 'tv',
   tmdbId: number,
   season: number = 1,
   episode: number = 1,
-  options: VidyEmbedOptions = {}
+  options: EmbedOptions = {}
 ): string {
   const safeId = Math.max(1, Math.floor(Number(tmdbId) || 0));
   const safeSeason = Math.max(1, Math.floor(Number(season) || 1));
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
+
+  if (source === 'vidstuck') {
+    return mediaType === 'tv'
+      ? `${VIDSTUCK_ORIGIN}/embed/tv/${safeId}/${safeSeason}/${safeEpisode}`
+      : `${VIDSTUCK_ORIGIN}/embed/movie/${safeId}`;
+  }
 
   const baseUrl =
     mediaType === 'tv'

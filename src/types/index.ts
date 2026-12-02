@@ -102,6 +102,8 @@ export interface WatchProviderInfo {
   logo_path: string;
 }
 
+export type VideoSource = 'vidstuck' | 'vidy';
+
 export interface WatchlistEntry {
   item: MediaItem;
   addedAt: number;
@@ -131,4 +133,5 @@ export type AppRoute =
       id: number;
       season?: number;
       episode?: number;
+      source?: VideoSource;
     };

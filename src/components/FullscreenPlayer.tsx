@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Loader2, RefreshCw, ArrowRightLeft } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getEmbedUrl } from '../services/streaming';
+import { getEmbedUrl, VIDEO_SOURCES } from '../services/streaming';
 import { fetchMediaDetails } from '../services/tmdb';
-import { MediaItem } from '../types';
+import { MediaItem, VideoSource } from '../types';
 import { NoirXLogo } from './NoirXLogo';
 
 interface FullscreenPlayerProps {
@@ -11,6 +11,7 @@ interface FullscreenPlayerProps {
   id: number;
   season?: number;
   episode?: number;
+  source?: VideoSource;
 }
 
 export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
@@ -18,8 +19,14 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   id,
   season = 1,
   episode = 1,
+  source,
 }) => {
-  const { exitPlayback, addToHistory, history } = useApp();
+  const { exitPlayback, addToHistory, history, videoSource, setVideoSource } = useApp();
+
+  const activeSource: VideoSource = source || videoSource;
+  const fallbackSource: VideoSource = activeSource === 'vidstuck' ? 'vidy' : 'vidstuck';
+  const activeSourceMeta = VIDEO_SOURCES.find((s) => s.id === activeSource) || VIDEO_SOURCES[0];
+  const fallbackSourceMeta = VIDEO_SOURCES.find((s) => s.id === fallbackSource) || VIDEO_SOURCES[1];
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const retryBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -65,7 +72,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   }, [id, mediaType, safeSeason, safeEpisode]);
 
   const embedUrl = isValidId
-    ? getEmbedUrl(mediaType, id, safeSeason, safeEpisode, {
+    ? getEmbedUrl(activeSource, mediaType, id, safeSeason, safeEpisode, {
         autoplay: true,
         color: 'FFFFFF',
         progress: initialProgress,
@@ -124,7 +131,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       }
       disposeIframe();
     };
-  }, [disposeIframe, revealExitHintTemporarily, id, safeSeason, safeEpisode]);
+  }, [disposeIframe, revealExitHintTemporarily, activeSource, id, safeSeason, safeEpisode]);
 
   // Quietly fetch metadata & record watch history without blocking stream load
   useEffect(() => {
@@ -154,6 +161,8 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
   // Listen for Vidy postMessage JSON events (timeupdate, play, pause, ended)
   useEffect(() => {
+    if (activeSource !== 'vidy') return;
+
     const handleMessage = (event: MessageEvent) => {
       if (iframeRef.current?.contentWindow && event.source !== iframeRef.current.contentWindow) {
         return;
@@ -209,7 +218,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [mediaType, safeSeason, safeEpisode, addToHistory]);
+  }, [activeSource, mediaType, safeSeason, safeEpisode, addToHistory]);
 
   // Ensure iframe becomes interactive quickly on mobile even if subresources delay onLoad
   useEffect(() => {
@@ -291,6 +300,12 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     setReloadNonce((n) => n + 1);
   };
 
+  const handleSwitchSource = () => {
+    setVideoSource(fallbackSource);
+    setStatus('loading');
+    setReloadNonce((n) => n + 1);
+  };
+
   return (
     <div
       onMouseMove={revealExitHintTemporarily}
@@ -299,7 +314,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       aria-modal="true"
       aria-label={titleLabel || 'Noir X Player'}
     >
-      {/* Fullscreen 100% x 100% Vidy Iframe with default autoplay and fullscreen * permissions */}
+      {/* Fullscreen 100% x 100% Iframe */}
       {isValidId && status !== 'error' && (
         <iframe
           ref={iframeRef}
@@ -319,7 +334,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
             }
           }}
           onError={() => {
-            setErrorMsg('Unable to load the video stream.');
+            setErrorMsg(`${activeSourceMeta.name} failed to load this video stream.`);
             setStatus('error');
           }}
         />
@@ -353,11 +368,11 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
               {titleLabel}
             </p>
           )}
-          <p className="text-xs text-white/45">Starting Noir X Player...</p>
+          <p className="text-xs text-white/45">Loading {activeSourceMeta.name}...</p>
         </div>
       )}
 
-      {/* Graceful Error State */}
+      {/* Graceful Error State with Instant Backup Source Switch */}
       {status === 'error' && (
         <div className="absolute inset-0 z-40 bg-[#0a0a0a] flex flex-col items-center justify-center p-6 text-center select-none">
           <div className="max-w-md w-full rounded-2xl bg-[#141414] border border-white/10 p-6 space-y-5 shadow-2xl">
@@ -374,23 +389,34 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+            <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-2.5 pt-1">
               {isValidId && (
-                <button
-                  ref={retryBtnRef}
-                  type="button"
-                  onClick={handleRetry}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-black text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
-                >
-                  <RefreshCw className="w-4 h-4" />
-                  <span>Retry Stream</span>
-                </button>
+                <>
+                  <button
+                    ref={retryBtnRef}
+                    type="button"
+                    onClick={handleRetry}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-black text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                  >
+                    <RefreshCw className="w-4 h-4" />
+                    <span>Retry</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSwitchSource}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                  >
+                    <ArrowRightLeft className="w-4 h-4" />
+                    <span>Try {fallbackSourceMeta.name}</span>
+                  </button>
+                </>
               )}
 
               <button
                 type="button"
                 onClick={handleExit}
-                className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/8 hover:bg-white/15 text-white/80 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Go Back</span>

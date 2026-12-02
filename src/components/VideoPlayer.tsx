@@ -1,16 +1,24 @@
 import React from 'react';
 import { getEmbedUrl } from '../services/streaming';
+import { VideoSource } from '../types';
 
 interface VideoPlayerProps {
   tmdbId: number;
   season?: number;
   episode?: number;
   progress?: number;
+  source?: VideoSource;
 }
 
-export function VideoPlayer({ tmdbId, season, episode, progress }: VideoPlayerProps) {
+export function VideoPlayer({
+  tmdbId,
+  season,
+  episode,
+  progress,
+  source = 'vidstuck',
+}: VideoPlayerProps) {
   const mediaType = season && episode ? 'tv' : 'movie';
-  const embedUrl = getEmbedUrl(mediaType, tmdbId, season || 1, episode || 1, {
+  const embedUrl = getEmbedUrl(source, mediaType, tmdbId, season || 1, episode || 1, {
     autoplay: true,
     progress,
     color: 'FFFFFF',

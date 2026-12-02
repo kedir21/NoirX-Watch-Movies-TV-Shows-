@@ -16,10 +16,11 @@ import { SettingsPage } from './pages/SettingsPage';
 import { MediaDetailPage } from './pages/MediaDetailPage';
 
 const AppContent: React.FC = () => {
-  const { route } = useApp();
+  const { route, videoSource } = useApp();
 
   // Dedicated Fullscreen Playback Mode: no navbar, header, sidebar, footer, or UI chrome
   if (route.type === 'watch') {
+    const activeSource = route.source || videoSource;
     return (
       <FullscreenPlayer
         key={`player-${route.mediaType}-${route.id}-${route.season || 1}-${route.episode || 1}`}
@@ -27,6 +28,7 @@ const AppContent: React.FC = () => {
         id={route.id}
         season={route.season}
         episode={route.episode}
+        source={activeSource}
       />
     );
   }

@@ -7,6 +7,7 @@ import {
   getCertification,
   getTitleLogoUrl,
 } from '../services/tmdb';
+import { VIDEO_SOURCES } from '../services/streaming';
 import { useApp } from '../context/AppContext';
 
 interface HeroBannerProps {
@@ -14,7 +15,7 @@ interface HeroBannerProps {
 }
 
 export const HeroBanner: React.FC<HeroBannerProps> = ({ items }) => {
-  const { navigate, addToWatchlist, isInWatchlist, history } = useApp();
+  const { navigate, addToWatchlist, isInWatchlist, history, videoSource, setVideoSource } = useApp();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [details, setDetails] = useState<MediaItem | null>(null);
   const [isPaused, setIsPaused] = useState(false);
@@ -65,6 +66,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items }) => {
       id: active.id,
       season: mediaType === 'tv' ? historyMatch?.season || 1 : undefined,
       episode: mediaType === 'tv' ? historyMatch?.episode || 1 : undefined,
+      source: videoSource,
     });
   };
 
@@ -131,9 +133,32 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items }) => {
               ))}
             </div>
 
-            <p className="mb-6 line-clamp-3 text-sm leading-relaxed text-white/75">
+            <p className="mb-5 line-clamp-3 text-sm leading-relaxed text-white/75">
               {active.overview}
             </p>
+
+            {/* Video Source Selection Before Play */}
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <span className="text-[10px] uppercase tracking-[0.2em] text-white/45">
+                Source
+              </span>
+              <div className="inline-flex items-center rounded-full border border-white/15 bg-black/50 p-0.5 backdrop-blur-md">
+                {VIDEO_SOURCES.map((src) => (
+                  <button
+                    key={src.id}
+                    type="button"
+                    onClick={() => setVideoSource(src.id)}
+                    className={`rounded-full px-3 py-1 text-xs transition cursor-pointer ${
+                      videoSource === src.id
+                        ? 'bg-white text-black font-medium'
+                        : 'text-white/70 hover:text-white'
+                    }`}
+                  >
+                    {src.name}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* Buttons */}
             <div className="flex flex-wrap items-center gap-3">

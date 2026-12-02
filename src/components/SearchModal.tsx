@@ -3,9 +3,10 @@ import { Search, X, Play, Loader2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MediaItem } from '../types';
 import { searchMulti, getPosterUrl } from '../services/tmdb';
+import { VIDEO_SOURCES } from '../services/streaming';
 
 export const SearchModal: React.FC = () => {
-  const { searchOpen, setSearchOpen, navigate } = useApp();
+  const { searchOpen, setSearchOpen, navigate, videoSource, setVideoSource } = useApp();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -64,6 +65,7 @@ export const SearchModal: React.FC = () => {
       id: item.id,
       season: 1,
       episode: 1,
+      source: videoSource,
     });
   };
 
@@ -107,25 +109,46 @@ export const SearchModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Filter pills */}
-        {query.trim() !== '' && (
-          <div className="flex items-center gap-1.5 border-b border-white/8 px-4 py-2">
-            {(['all', 'movie', 'tv'] as const).map((type) => (
+        {/* Filter & Pre-play Source Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/8 px-4 py-2">
+          <div className="flex items-center gap-1.5">
+            {query.trim() !== '' &&
+              (['all', 'movie', 'tv'] as const).map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => setFilterType(type)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
+                    filterType === type
+                      ? 'bg-white text-black'
+                      : 'text-white/60 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {type === 'all' ? 'All' : type === 'movie' ? 'Movies' : 'TV Shows'}
+                </button>
+              ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            <span className="text-[10px] uppercase tracking-wider text-white/40 mr-0.5">
+              Source
+            </span>
+            {VIDEO_SOURCES.map((src) => (
               <button
-                key={type}
+                key={src.id}
                 type="button"
-                onClick={() => setFilterType(type)}
-                className={`rounded-full px-3 py-1 text-xs font-medium transition cursor-pointer ${
-                  filterType === type
+                onClick={() => setVideoSource(src.id)}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                  videoSource === src.id
                     ? 'bg-white text-black'
-                    : 'text-white/60 hover:bg-white/10 hover:text-white'
+                    : 'bg-white/6 text-white/65 hover:bg-white/12 hover:text-white'
                 }`}
               >
-                {type === 'all' ? 'All' : type === 'movie' ? 'Movies' : 'TV Shows'}
+                {src.name}
               </button>
             ))}
           </div>
-        )}
+        </div>
 
         {/* Results */}
         <div className="max-h-[420px] overflow-y-auto p-3">

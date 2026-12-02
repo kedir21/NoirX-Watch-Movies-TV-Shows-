@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { User, Palette, Play, History, Key, Trash2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TMDB_KEY, getTmdbApiKey, setTmdbApiKey, getPosterUrl } from '../services/tmdb';
+import { VIDEO_SOURCES } from '../services/streaming';
 import { NoirXLogo } from '../components/NoirXLogo';
 
 type SettingsTab = 'account' | 'appearance' | 'player' | 'history';
 
 export const SettingsPage: React.FC = () => {
-  const { history, clearHistory, watchlist, navigate, showToast } = useApp();
+  const { history, clearHistory, watchlist, navigate, showToast, videoSource, setVideoSource } = useApp();
   const [tab, setTab] = useState<SettingsTab>('account');
   const [apiKeyInput, setApiKeyInput] = useState(() => {
     const current = getTmdbApiKey();
@@ -150,24 +151,58 @@ export const SettingsPage: React.FC = () => {
           {tab === 'player' && (
             <div>
               <h2 className="font-display text-2xl font-semibold">Player</h2>
-              <p className="mt-1 text-sm text-white/45">Fullscreen streaming playback details.</p>
+              <p className="mt-1 text-sm text-white/45">
+                Choose your default video source before launching playback.
+              </p>
 
-              <div className="mt-6 max-w-md rounded-2xl border border-white/8 bg-[#141414] p-6 space-y-4">
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 max-w-2xl">
+                {VIDEO_SOURCES.map((src) => {
+                  const isSelected = videoSource === src.id;
+                  return (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() => {
+                        setVideoSource(src.id);
+                        showToast(`Default source set to ${src.name}`, 'success');
+                      }}
+                      className={`text-left rounded-2xl border p-5 transition cursor-pointer ${
+                        isSelected
+                          ? 'border-white bg-white/8'
+                          : 'border-white/8 bg-[#141414] hover:border-white/25'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-base font-semibold text-white">{src.name}</span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                            isSelected
+                              ? 'bg-white text-black'
+                              : 'bg-white/10 text-white/60'
+                          }`}
+                        >
+                          {isSelected ? 'Selected' : src.id === 'vidstuck' ? 'Default' : 'Backup'}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs text-white/50">{src.tagline}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-6 max-w-2xl rounded-2xl border border-white/8 bg-[#141414] p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <div className="space-y-1">
                     <NoirXLogo size="sm" showText />
                     <h3 className="text-base font-semibold text-white">Noir X Player</h3>
                   </div>
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-black">
-                    Active
+                    Fullscreen
                   </span>
                 </div>
                 <p className="text-xs text-white/50 leading-relaxed">
-                  Movies and TV episodes launch in fullscreen mode with autoplay enabled, automatic next-episode controls, and watch progress sync.
+                  VidStuck is selected by default for fast multi-server streaming. Switch to Vidy anytime before playing for autoplay, built-in episode selector, and watch progress sync.
                 </p>
-                <div className="border-t border-white/8 pt-3 text-xs text-white/45">
-                  Subtitles, quality, and episode selector controls are built directly into the player.
-                </div>
               </div>
             </div>
           )}
@@ -208,6 +243,7 @@ export const SettingsPage: React.FC = () => {
                             id: entry.item.id,
                             season: entry.season || 1,
                             episode: entry.episode || 1,
+                            source: videoSource,
                           })
                         }
                         className="group text-left rounded-xl overflow-hidden bg-white/5 border border-white/8 hover:border-white/25 transition cursor-pointer"

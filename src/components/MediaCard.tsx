@@ -15,7 +15,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   kind = 'poster',
   fluid = false,
 }) => {
-  const { navigate, history } = useApp();
+  const { navigate, history, videoSource } = useApp();
 
   const title = item.title || item.name || 'Untitled';
   const releaseDate = item.release_date || item.first_air_date || '';
@@ -45,6 +45,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       id: item.id,
       season: mediaType === 'tv' ? historyMatch?.season || 1 : undefined,
       episode: mediaType === 'tv' ? historyMatch?.episode || 1 : undefined,
+      source: videoSource,
     });
   };
 

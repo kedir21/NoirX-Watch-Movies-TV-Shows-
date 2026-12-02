@@ -5,7 +5,7 @@ import { MediaCard } from '../components/MediaCard';
 import { getBackdropUrl } from '../services/tmdb';
 
 export const WatchlistPage: React.FC = () => {
-  const { watchlist, removeFromWatchlist, history, clearHistory, navigate, showToast } = useApp();
+  const { watchlist, removeFromWatchlist, history, clearHistory, navigate, showToast, videoSource } = useApp();
   const [activeTab, setActiveTab] = useState<'watchlist' | 'history'>('watchlist');
   const [filterType, setFilterType] = useState<'all' | 'movie' | 'tv'>('all');
 
@@ -231,6 +231,7 @@ export const WatchlistPage: React.FC = () => {
                     id: entry.item.id,
                     season: entry.season || 1,
                     episode: entry.episode || 1,
+                    source: videoSource,
                   })
                 }
                 className="group text-left rounded-2xl overflow-hidden border border-white/8 bg-[#141414] hover:border-white/25 transition cursor-pointer"
