@@ -18,6 +18,14 @@ export function VideoPlayer({
   source = 'vidstuck',
 }: VideoPlayerProps) {
   const mediaType = season && episode ? 'tv' : 'movie';
+  if (source === 'moviebox') {
+    return (
+      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-zinc-800 flex items-center justify-center text-xs text-white/60 px-4 text-center">
+        Use fullscreen playback to resolve MovieBox MP4 streams and subtitles.
+      </div>
+    );
+  }
+
   const embedUrl = getEmbedUrl(source, mediaType, tmdbId, season || 1, episode || 1, {
     autoplay: true,
     progress,

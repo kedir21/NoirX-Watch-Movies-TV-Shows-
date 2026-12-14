@@ -57,7 +57,9 @@ function parsePathToRoute(pathname: string, search: string = ''): AppRoute {
     const queryParams = new URLSearchParams(search);
     const srcParam = queryParams.get('source');
     const source: VideoSource | undefined =
-      srcParam === 'vidstuck' || srcParam === 'vidy' ? srcParam : undefined;
+      srcParam === 'vidstuck' || srcParam === 'vidy' || srcParam === 'moviebox'
+        ? srcParam
+        : undefined;
     return { type: 'watch', mediaType, id, season, episode, source };
   }
   return { type: 'home' };
@@ -102,7 +104,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [videoSource, setVideoSourceState] = useState<VideoSource>(() => {
     try {
       const saved = localStorage.getItem('noirx_video_source');
-      if (saved === 'vidstuck' || saved === 'vidy') return saved;
+      if (saved === 'vidstuck' || saved === 'vidy' || saved === 'moviebox') return saved;
     } catch {
       // ignore storage errors
     }

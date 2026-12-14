@@ -8,6 +8,20 @@ export interface VideoSourceOption {
   name: string;
   origin: string;
   tagline: string;
+  mode: 'iframe' | 'native';
+}
+
+export function getMovieBoxApiUrl(): string {
+  try {
+    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+    const raw = (metaEnv?.VITE_API_URL || '').trim().replace(/\/+$/, '');
+    if (!raw) return '';
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
 }
 
 export const VIDEO_SOURCES: VideoSourceOption[] = [
@@ -16,12 +30,21 @@ export const VIDEO_SOURCES: VideoSourceOption[] = [
     name: 'VidStuck',
     origin: VIDSTUCK_ORIGIN,
     tagline: 'Default · Fast Multi-Server Stream',
+    mode: 'iframe',
   },
   {
     id: 'vidy',
     name: 'Vidy',
     origin: VIDY_ORIGIN,
     tagline: 'Autoplay · Episode Selector · Resume',
+    mode: 'iframe',
+  },
+  {
+    id: 'moviebox',
+    name: 'MovieBox',
+    origin: getMovieBoxApiUrl(),
+    tagline: 'Direct MP4 · Multi-Language Subtitles',
+    mode: 'native',
   },
 ];
 
@@ -45,6 +68,10 @@ export function getEmbedUrl(
   const safeId = Math.max(1, Math.floor(Number(tmdbId) || 0));
   const safeSeason = Math.max(1, Math.floor(Number(season) || 1));
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
+
+  if (source === 'moviebox') {
+    return '';
+  }
 
   if (source === 'vidstuck') {
     return mediaType === 'tv'

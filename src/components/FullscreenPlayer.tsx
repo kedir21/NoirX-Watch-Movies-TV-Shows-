@@ -2,8 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, AlertTriangle, Loader2, RefreshCw, ArrowRightLeft } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { getEmbedUrl, VIDEO_SOURCES } from '../services/streaming';
+import {
+  extractYearFromDate,
+  prepareBrowserSubtitleTracks,
+  resolveMovieBoxPlayback,
+} from '../services/moviebox';
 import { fetchMediaDetails } from '../services/tmdb';
-import { MediaItem, VideoSource } from '../types';
+import { MediaItem, NormalizedSubtitle, NormalizedVideoSource, VideoSource } from '../types';
 import { NoirXLogo } from './NoirXLogo';
 
 interface FullscreenPlayerProps {
@@ -26,15 +31,17 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const activeSource: VideoSource = source || videoSource;
   const fallbackSource: VideoSource = activeSource === 'vidstuck' ? 'vidy' : 'vidstuck';
   const activeSourceMeta = VIDEO_SOURCES.find((s) => s.id === activeSource) || VIDEO_SOURCES[0];
-  const fallbackSourceMeta = VIDEO_SOURCES.find((s) => s.id === fallbackSource) || VIDEO_SOURCES[1];
+  const fallbackSourceMeta = VIDEO_SOURCES.find((s) => s.id === fallbackSource) || VIDEO_SOURCES[0];
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const retryBtnRef = useRef<HTMLButtonElement | null>(null);
   const exitBtnRef = useRef<HTMLButtonElement | null>(null);
   const disposedRef = useRef(false);
   const hintTimerRef = useRef<number | null>(null);
   const detailsRef = useRef<MediaItem | null>(null);
   const lastSavedTickRef = useRef(0);
+  const revokeSubsRef = useRef<(() => void) | null>(null);
 
   const safeSeason = Math.max(1, Math.floor(Number(season) || 1));
   const safeEpisode = Math.max(1, Math.floor(Number(episode) || 1));
@@ -58,8 +65,15 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [showExitHint, setShowExitHint] = useState(true);
   const [titleLabel, setTitleLabel] = useState<string>('');
+  const [mediaDetails, setMediaDetails] = useState<MediaItem | null>(null);
 
-  // Capture initial resume progress once per media/episode mount so live timeupdate saves never reload the iframe
+  // MovieBox native playback state
+  const [movieBoxSources, setMovieBoxSources] = useState<NormalizedVideoSource[]>([]);
+  const [selectedQualityIndex, setSelectedQualityIndex] = useState(0);
+  const [movieBoxSubtitles, setMovieBoxSubtitles] = useState<NormalizedSubtitle[]>([]);
+  const [selectedSubtitleIdx, setSelectedSubtitleIdx] = useState<number>(-1);
+
+  // Capture initial resume progress once per media/episode mount so live timeupdate saves never reload the player
   const initialProgress = useMemo(() => {
     const match = history.find((h) => h.item.id === id);
     if (!match?.currentTime || match.currentTime <= 10) return undefined;
@@ -71,18 +85,21 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, mediaType, safeSeason, safeEpisode]);
 
-  const embedUrl = isValidId
-    ? getEmbedUrl(activeSource, mediaType, id, safeSeason, safeEpisode, {
-        autoplay: true,
-        color: 'FFFFFF',
-        progress: initialProgress,
-        nextEpisode: true,
-        episodeSelector: true,
-        autoplayNextEpisode: true,
-      })
-    : 'about:blank';
+  const embedUrl =
+    isValidId && activeSource !== 'moviebox'
+      ? getEmbedUrl(activeSource, mediaType, id, safeSeason, safeEpisode, {
+          autoplay: true,
+          color: 'FFFFFF',
+          progress: initialProgress,
+          nextEpisode: true,
+          episodeSelector: true,
+          autoplayNextEpisode: true,
+        })
+      : 'about:blank';
 
-  const disposeIframe = useCallback(() => {
+  const activeMovieBoxStream = movieBoxSources[selectedQualityIndex] || movieBoxSources[0] || null;
+
+  const disposeMediaResources = useCallback(() => {
     if (disposedRef.current) return;
     disposedRef.current = true;
 
@@ -95,15 +112,31 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       }
     }
 
+    const video = videoRef.current;
+    if (video) {
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore video disposal errors
+      }
+    }
+
+    if (revokeSubsRef.current) {
+      revokeSubsRef.current();
+      revokeSubsRef.current = null;
+    }
+
     if (typeof document !== 'undefined' && document.fullscreenElement) {
       document.exitFullscreen?.().catch(() => {});
     }
   }, []);
 
   const handleExit = useCallback(() => {
-    disposeIframe();
+    disposeMediaResources();
     exitPlayback(mediaType, id);
-  }, [disposeIframe, exitPlayback, mediaType, id]);
+  }, [disposeMediaResources, exitPlayback, mediaType, id]);
 
   const revealExitHintTemporarily = useCallback(() => {
     setShowExitHint(true);
@@ -116,7 +149,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     }, 2500);
   }, [isFinePointer]);
 
-  // Lock page scroll on mount and dispose iframe cleanly on unmount
+  // Lock page scroll on mount and dispose playback resources cleanly on unmount or source/episode change
   useEffect(() => {
     disposedRef.current = false;
     const prevOverflow = document.body.style.overflow;
@@ -129,18 +162,20 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       if (hintTimerRef.current) {
         window.clearTimeout(hintTimerRef.current);
       }
-      disposeIframe();
+      disposeMediaResources();
     };
-  }, [disposeIframe, revealExitHintTemporarily, activeSource, id, safeSeason, safeEpisode]);
+  }, [disposeMediaResources, revealExitHintTemporarily, activeSource, id, safeSeason, safeEpisode]);
 
-  // Quietly fetch metadata & record watch history without blocking stream load
+  // Fetch TMDB metadata & record initial watch history entry
   useEffect(() => {
     if (!isValidId) return;
     let active = true;
+    setMediaDetails(null);
     fetchMediaDetails(mediaType, id)
       .then((details) => {
         if (!active || !details) return;
         detailsRef.current = details;
+        setMediaDetails(details);
         const name = details.title || details.name || '';
         setTitleLabel(
           mediaType === 'tv' && name
@@ -153,11 +188,102 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           mediaType === 'tv' ? safeEpisode : undefined
         );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active && activeSource === 'moviebox') {
+          setErrorMsg('Unable to fetch title metadata from TMDB for MovieBox matching.');
+          setStatus('error');
+        }
+      });
     return () => {
       active = false;
     };
-  }, [isValidId, mediaType, id, safeSeason, safeEpisode]);
+  }, [isValidId, mediaType, id, safeSeason, safeEpisode, activeSource]);
+
+  // Resolve MovieBox stream + VTT subtitles when MovieBox is selected
+  useEffect(() => {
+    if (activeSource !== 'moviebox' || !isValidId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setStatus('error');
+      setErrorMsg('You appear to be offline. Reconnect to load MovieBox.');
+      return;
+    }
+
+    // Clear previous MovieBox media before starting a fresh resolution
+    if (revokeSubsRef.current) {
+      revokeSubsRef.current();
+      revokeSubsRef.current = null;
+    }
+    setMovieBoxSources([]);
+    setMovieBoxSubtitles([]);
+    setSelectedQualityIndex(0);
+    setSelectedSubtitleIdx(-1);
+
+    if (!mediaDetails) {
+      setStatus('loading');
+      return;
+    }
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setStatus('loading');
+
+    const title = mediaDetails.title || mediaDetails.name || '';
+    const originalTitle = mediaDetails.original_title || mediaDetails.original_name;
+    const year = extractYearFromDate(
+      mediaDetails.release_date || mediaDetails.first_air_date
+    );
+
+    resolveMovieBoxPlayback(
+      {
+        tmdbId: id,
+        mediaType,
+        title,
+        originalTitle,
+        year,
+        season: safeSeason,
+        episode: safeEpisode,
+      },
+      { signal: controller.signal }
+    ).then(async (res) => {
+      if (cancelled || controller.signal.aborted) return;
+
+      if (!res.success || res.sources.length === 0) {
+        setErrorMsg(res.error || 'MovieBox is currently unavailable for this title.');
+        setStatus('error');
+        return;
+      }
+
+      setMovieBoxSources(res.sources);
+      setSelectedQualityIndex(0);
+      setStatus('ready');
+
+      const firstSourceSubs = res.sources[0]?.subtitles || [];
+      if (firstSourceSubs.length > 0) {
+        const prepared = await prepareBrowserSubtitleTracks(firstSourceSubs, {
+          signal: controller.signal,
+        });
+        if (cancelled || controller.signal.aborted) {
+          prepared.revokeAll();
+          return;
+        }
+        revokeSubsRef.current = prepared.revokeAll;
+        setMovieBoxSubtitles(prepared.tracks);
+        const enIndex = prepared.tracks.findIndex(
+          (t) => (t.code || '').toLowerCase() === 'en'
+        );
+        setSelectedSubtitleIdx(enIndex >= 0 ? enIndex : -1);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (revokeSubsRef.current) {
+        revokeSubsRef.current();
+        revokeSubsRef.current = null;
+      }
+    };
+  }, [activeSource, isValidId, mediaDetails, id, mediaType, safeSeason, safeEpisode, reloadNonce]);
 
   // Listen for Vidy postMessage JSON events (timeupdate, play, pause, ended)
   useEffect(() => {
@@ -220,9 +346,9 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     return () => window.removeEventListener('message', handleMessage);
   }, [activeSource, mediaType, safeSeason, safeEpisode, addToHistory]);
 
-  // Ensure iframe becomes interactive quickly on mobile even if subresources delay onLoad
+  // Ensure iframe sources become interactive quickly on mobile even if subresources delay onLoad
   useEffect(() => {
-    if (!isValidId) return;
+    if (!isValidId || activeSource === 'moviebox') return;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setStatus('error');
       setErrorMsg('You appear to be offline. Reconnect to load the stream.');
@@ -243,7 +369,17 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       window.clearTimeout(revealTimer);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [isValidId, reloadNonce, embedUrl]);
+  }, [isValidId, activeSource, reloadNonce, embedUrl]);
+
+  // Sync HTML5 video track mode when subtitle selection changes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || activeSource !== 'moviebox') return;
+    const textTracks = video.textTracks;
+    for (let i = 0; i < textTracks.length; i += 1) {
+      textTracks[i].mode = i === selectedSubtitleIdx ? 'showing' : 'disabled';
+    }
+  }, [activeSource, selectedSubtitleIdx, movieBoxSubtitles, activeMovieBoxStream?.url]);
 
   // Focus retry button when error appears (Android TV remote D-pad usability)
   useEffect(() => {
@@ -300,10 +436,37 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     setReloadNonce((n) => n + 1);
   };
 
-  const handleSwitchSource = () => {
-    setVideoSource(fallbackSource);
+  const handleSwitchSource = (nextSource: VideoSource = fallbackSource) => {
+    disposeMediaResources();
+    disposedRef.current = false;
+    setVideoSource(nextSource);
     setStatus('loading');
     setReloadNonce((n) => n + 1);
+  };
+
+  const handleNativeVideoTimeUpdate = () => {
+    const video = videoRef.current;
+    const item = detailsRef.current;
+    if (!video || !item) return;
+
+    const now = Date.now();
+    if (now - lastSavedTickRef.current < 4000) return;
+    lastSavedTickRef.current = now;
+
+    const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const pct =
+      duration > 0
+        ? Math.min(99, Math.max(1, Math.round((video.currentTime / duration) * 100)))
+        : undefined;
+
+    addToHistory(
+      item,
+      mediaType === 'tv' ? safeSeason : undefined,
+      mediaType === 'tv' ? safeEpisode : undefined,
+      pct,
+      video.currentTime,
+      duration || undefined
+    );
   };
 
   return (
@@ -314,8 +477,8 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
       aria-modal="true"
       aria-label={titleLabel || 'Noir X Player'}
     >
-      {/* Fullscreen 100% x 100% Iframe */}
-      {isValidId && status !== 'error' && (
+      {/* Existing Iframe Sources (VidStuck / Vidy) */}
+      {isValidId && status !== 'error' && activeSource !== 'moviebox' && (
         <iframe
           ref={iframeRef}
           key={`${embedUrl}-${reloadNonce}`}
@@ -340,6 +503,65 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
         />
       )}
 
+      {/* MovieBox Native HTML5 Fullscreen Player */}
+      {isValidId && status !== 'error' && activeSource === 'moviebox' && activeMovieBoxStream && (
+        <video
+          ref={videoRef}
+          key={`${activeMovieBoxStream.url}-${reloadNonce}`}
+          src={activeMovieBoxStream.url}
+          className="w-full h-full object-contain bg-black block"
+          controls
+          autoPlay
+          playsInline
+          onLoadedMetadata={() => {
+            const video = videoRef.current;
+            if (video && initialProgress && initialProgress > 10) {
+              try {
+                video.currentTime = initialProgress;
+              } catch {
+                // ignore seek error before ready
+              }
+            }
+            if (video) {
+              const tracks = video.textTracks;
+              for (let i = 0; i < tracks.length; i += 1) {
+                tracks[i].mode = i === selectedSubtitleIdx ? 'showing' : 'disabled';
+              }
+            }
+          }}
+          onTimeUpdate={handleNativeVideoTimeUpdate}
+          onEnded={() => {
+            const item = detailsRef.current;
+            const video = videoRef.current;
+            if (item && video) {
+              addToHistory(
+                item,
+                mediaType === 'tv' ? safeSeason : undefined,
+                mediaType === 'tv' ? safeEpisode : undefined,
+                100,
+                video.duration || video.currentTime,
+                video.duration || undefined
+              );
+            }
+          }}
+          onError={() => {
+            setErrorMsg('Browser playback failed for this MovieBox stream. Try VidStuck or Vidy.');
+            setStatus('error');
+          }}
+        >
+          {movieBoxSubtitles.map((sub, idx) => (
+            <track
+              key={`${sub.url}-${idx}`}
+              kind="subtitles"
+              label={sub.language}
+              srcLang={sub.code || 'en'}
+              src={sub.url}
+              default={idx === selectedSubtitleIdx}
+            />
+          ))}
+        </video>
+      )}
+
       {/* Minimal Back Control (Always reachable on touch devices, auto-hides on desktop idle) */}
       {status !== 'error' && (
         <button
@@ -357,6 +579,52 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
           <span>Back</span>
         </button>
       )}
+
+      {/* MovieBox Quality & Subtitle Selector Overlay */}
+      {status === 'ready' &&
+        activeSource === 'moviebox' &&
+        (movieBoxSources.length > 1 || movieBoxSubtitles.length > 0) && (
+          <div
+            className={`fixed top-3 right-3 z-30 flex items-center gap-2 transition-opacity duration-300 ${
+              !isFinePointer || showExitHint
+                ? 'opacity-90 pointer-events-auto'
+                : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            {movieBoxSources.length > 1 && (
+              <select
+                aria-label="Video quality"
+                value={selectedQualityIndex}
+                onChange={(e) => setSelectedQualityIndex(Number(e.target.value))}
+                className="rounded-full border border-white/15 bg-black/80 px-3 py-1.5 text-xs text-white backdrop-blur-md focus:outline-none cursor-pointer"
+              >
+                {movieBoxSources.map((src, idx) => (
+                  <option key={`${src.quality}-${idx}`} value={idx} className="bg-[#141414]">
+                    {src.quality}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {movieBoxSubtitles.length > 0 && (
+              <select
+                aria-label="Subtitles"
+                value={selectedSubtitleIdx}
+                onChange={(e) => setSelectedSubtitleIdx(Number(e.target.value))}
+                className="max-w-[160px] rounded-full border border-white/15 bg-black/80 px-3 py-1.5 text-xs text-white backdrop-blur-md focus:outline-none cursor-pointer"
+              >
+                <option value={-1} className="bg-[#141414]">
+                  Subtitles: Off
+                </option>
+                {movieBoxSubtitles.map((sub, idx) => (
+                  <option key={`${sub.url}-${idx}`} value={idx} className="bg-[#141414]">
+                    {sub.language}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
 
       {/* Brief Non-Blocking Loading Overlay */}
       {status === 'loading' && (
@@ -382,7 +650,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
             <div className="space-y-1.5">
               <h2 className="font-display font-semibold text-lg text-white">
-                Playback Unavailable
+                {activeSource === 'moviebox' ? 'MovieBox Unavailable' : 'Playback Unavailable'}
               </h2>
               <p className="text-xs sm:text-sm text-white/50 leading-relaxed">
                 {errorMsg}
@@ -404,12 +672,23 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
 
                   <button
                     type="button"
-                    onClick={handleSwitchSource}
+                    onClick={() => handleSwitchSource(fallbackSource)}
                     className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
                   >
                     <ArrowRightLeft className="w-4 h-4" />
                     <span>Try {fallbackSourceMeta.name}</span>
                   </button>
+
+                  {activeSource === 'moviebox' && (
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchSource('vidy')}
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 text-white text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border border-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-pointer"
+                    >
+                      <ArrowRightLeft className="w-4 h-4" />
+                      <span>Try Vidy</span>
+                    </button>
+                  )}
                 </>
               )}
 
@@ -428,3 +707,4 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
     </div>
   );
 };
+
