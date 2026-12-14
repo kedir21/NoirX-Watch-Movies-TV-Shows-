@@ -120,6 +120,15 @@ test('MovieBox normalization filters non-browser-playable DASH/429 streams and n
       source: 'Mobile Native CDN',
       format: 'MP4',
       quality: '1080p',
+      url: 'https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4',
+    }),
+    false
+  );
+  assert.equal(
+    isBrowserPlayableMovieBoxStream({
+      source: 'Mobile Native CDN',
+      format: 'MP4',
+      quality: '1080p',
       url: 'https://macdn.aoneroom.com/other/stream.mp4',
     }),
     true
@@ -289,15 +298,40 @@ test('MovieBox TV episode resolution queries search, episodes, stream, and capti
   assert.ok(missingEp.error?.includes('Season 2 Episode 99'));
 });
 
-test('MovieBox marks provider unavailable cleanly on unconfigured VITE_API_URL or upstream block (407/403)', async () => {
+test('MovieBox resolves via same-origin /api/moviebox/resolve by default and handles unavailability (404/407)', async () => {
   resetMovieBoxStateForTests();
 
-  const unconfigured = await resolveMovieBoxPlayback(
+  const sameOriginMock = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    assert.ok(url.startsWith('/api/moviebox/resolve?'));
+    return jsonResponse({
+      provider: 'MovieBox',
+      success: true,
+      sources: [
+        {
+          quality: '1080p',
+          format: 'mp4',
+          url: 'https://macdn.aoneroom.com/other/avatar.mp4',
+          subtitles: [],
+        },
+      ],
+    });
+  }) as typeof fetch;
+
+  const sameOriginRes = await resolveMovieBoxPlayback(
     { tmdbId: 19995, mediaType: 'movie', title: 'Avatar', year: 2009 },
-    { baseUrl: '' }
+    { baseUrl: '', fetchImpl: sameOriginMock, skipCache: true }
   );
-  assert.equal(unconfigured.success, false);
-  assert.equal(unconfigured.unavailable, true);
+  assert.equal(sameOriginRes.success, true);
+  assert.equal(sameOriginRes.sources[0].url, 'https://macdn.aoneroom.com/other/avatar.mp4');
+
+  const missingBackendFetch = (async () => new Response('Not Found', { status: 404 })) as typeof fetch;
+  const missingBackend = await resolveMovieBoxPlayback(
+    { tmdbId: 19995, mediaType: 'movie', title: 'Avatar', year: 2009 },
+    { baseUrl: '', fetchImpl: missingBackendFetch, skipCache: true }
+  );
+  assert.equal(missingBackend.success, false);
+  assert.equal(missingBackend.unavailable, true);
 
   const blockedFetch = (async () => jsonResponse({ error: 'Signature invalid' }, 407)) as typeof fetch;
   const blocked = await resolveMovieBoxPlayback(

@@ -227,7 +227,7 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-white/50 leading-relaxed">
-                  VidStuck is selected by default for fast multi-server streaming. Switch to Vidy for autoplay and episode selection, or MovieBox when a MovieBox backend URL is configured for direct MP4 playback and VTT subtitles.
+                  VidStuck is selected by default for fast multi-server streaming. Switch to Vidy for autoplay and episode selection, or MovieBox for direct MP4 playback with WebVTT subtitles.
                 </p>
                 {movieBoxStatus && (
                   <p className="border-t border-white/8 pt-3 text-xs text-white/50">

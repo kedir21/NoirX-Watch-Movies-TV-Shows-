@@ -215,6 +215,14 @@ export function isBrowserPlayableMovieBoxStream(stream: MovieBoxRawStream): bool
   // DASH manifests & signed-cookie URLs fail native browser <video> playback
   if (format === 'dash' || url.includes('.mpd')) return false;
 
+  // Reject known MovieBox anti-bypass dummy placeholder clips
+  if (
+    url.includes('b164fbfb4347792950bdfbfb563d39d9') ||
+    url.includes('80da52722ee7de7a4303290af6783424')
+  ) {
+    return false;
+  }
+
   // Web CDN URLs on hakunaymatata.com enforce Referer matching third-party domains (HTTP 429 in browser)
   if (source.includes('web cdn') || url.includes('bcdnxw.hakunaymatata.com')) {
     return false;
@@ -348,13 +356,6 @@ export async function checkMovieBoxAvailability(
   deps: MovieBoxClientDeps = {}
 ): Promise<{ available: boolean; configured: boolean; reason: string }> {
   const baseUrl = (deps.baseUrl ?? getMovieBoxApiUrl()).replace(/\/+$/, '');
-  if (!baseUrl) {
-    return {
-      available: false,
-      configured: false,
-      reason: 'VITE_API_URL is not configured.',
-    };
-  }
 
   if (!deps.skipCircuitBreaker) {
     const circuit = getMovieBoxCircuitStatus();
@@ -369,12 +370,21 @@ export async function checkMovieBoxAvailability(
 
   const fetchImpl = deps.fetchImpl || fetch;
   try {
-    const health = await fetchJsonWithTimeout<{ available?: boolean; reason?: string }>(
-      `${baseUrl}/health`,
+    const healthEndpoint = baseUrl ? `${baseUrl}/health` : '/api/moviebox/health';
+    let health = await fetchJsonWithTimeout<{ available?: boolean; reason?: string }>(
+      healthEndpoint,
       fetchImpl,
       deps.timeoutMs ?? 5000,
       deps.signal
     );
+    if (health.status === 404 && baseUrl) {
+      health = await fetchJsonWithTimeout<{ available?: boolean; reason?: string }>(
+        `${baseUrl}/api/moviebox/health`,
+        fetchImpl,
+        deps.timeoutMs ?? 5000,
+        deps.signal
+      );
+    }
     if (health.status === 200 && health.data) {
       if (health.data.available === false) {
         return {
@@ -385,7 +395,7 @@ export async function checkMovieBoxAvailability(
       }
       return { available: true, configured: true, reason: 'Connected' };
     }
-    if (health.status === 404) {
+    if (health.status === 404 && baseUrl) {
       // Raw walterwhite-69/Moviebox-API does not have /health; probe /search lightly
       const searchProbe = await fetchJsonWithTimeout<{ results?: unknown[] }>(
         `${baseUrl}/search?q=avatar&per_page=1`,
@@ -416,15 +426,6 @@ export async function resolveMovieBoxPlayback(
   deps: MovieBoxClientDeps = {}
 ): Promise<NormalizedProviderResponse> {
   const baseUrl = (deps.baseUrl ?? getMovieBoxApiUrl()).replace(/\/+$/, '');
-  if (!baseUrl) {
-    return {
-      provider: 'MovieBox',
-      success: false,
-      unavailable: true,
-      error: 'MovieBox backend is not configured. Set VITE_API_URL or switch to VidStuck / Vidy.',
-      sources: [],
-    };
-  }
 
   if (!deps.skipCircuitBreaker) {
     const circuit = getMovieBoxCircuitStatus();
@@ -492,6 +493,17 @@ export async function resolveMovieBoxPlayback(
         success: false,
         unavailable: true,
         error: reason,
+        sources: [],
+      };
+    }
+
+    // If same-origin /api/moviebox/resolve is unavailable (404), do not fall back to raw SPA HTML routes
+    if (!baseUrl && adapterResp.status === 404) {
+      return {
+        provider: 'MovieBox',
+        success: false,
+        unavailable: true,
+        error: 'MovieBox API endpoint is not active on this server. Try VidStuck or Vidy.',
         sources: [],
       };
     }
@@ -711,12 +723,11 @@ export async function prepareBrowserSubtitleTracks(
       continue;
     }
 
-    // Fetch .srt (or backend /api/moviebox/subtitle) and convert to same-origin blob: VTT
+    // Fetch .srt via backend /api/moviebox/subtitle (or directly) and convert to same-origin blob: VTT
     // so HTML5 <video> does not require crossOrigin="anonymous" on the MP4 CDN.
-    const targetUrl =
-      baseUrl && sub.url.startsWith('https://')
-        ? `${baseUrl}/api/moviebox/subtitle?url=${encodeURIComponent(sub.url)}`
-        : sub.url;
+    const targetUrl = sub.url.startsWith('https://')
+      ? `${baseUrl}/api/moviebox/subtitle?url=${encodeURIComponent(sub.url)}`
+      : sub.url;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5000);

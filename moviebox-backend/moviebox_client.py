@@ -267,7 +267,16 @@ class MovieBoxEngine:
         seen = set()
         for st in native_data.get("streams", []):
             raw_url = st.get("url")
-            if not raw_url or "b164fbfb4347792950bdfbfb563d39d9" in raw_url or raw_url in seen:
+            if (
+                not raw_url
+                or "b164fbfb4347792950bdfbfb563d39d9" in raw_url
+                or "80da52722ee7de7a4303290af6783424" in raw_url
+                or raw_url in seen
+            ):
+                continue
+            duration_sec = int(st.get("duration") or 0)
+            size_bytes = int(st.get("size") or 0)
+            if (0 < duration_sec <= 60) or (0 < size_bytes < 2 * 1024 * 1024):
                 continue
             seen.add(raw_url)
             res_str = str(st.get("resolutions", ""))
