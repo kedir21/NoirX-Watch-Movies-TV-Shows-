@@ -3,17 +3,15 @@ import { Play, Plus, Check, Share2, ArrowLeft } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   fetchMediaDetails,
-  fetchMediaCredits,
-  fetchSimilarMedia,
+  fetchRecommendedMedia,
   fetchSeasonEpisodes,
   getPosterUrl,
   getBackdropUrl,
-  getActorAvatar,
   getTitleLogoUrl,
   getCertification,
 } from '../services/tmdb';
 import { VIDEO_SOURCES } from '../services/streaming';
-import { CastMember, MediaItem, Season } from '../types';
+import { MediaItem, Season } from '../types';
 import { MediaRow } from '../components/MediaRow';
 
 interface MediaDetailPageProps {
@@ -26,8 +24,7 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
     useApp();
 
   const [details, setDetails] = useState<MediaItem | null>(null);
-  const [cast, setCast] = useState<CastMember[]>([]);
-  const [similar, setSimilar] = useState<MediaItem[]>([]);
+  const [recommended, setRecommended] = useState<MediaItem[]>([]);
   const [currentSeason, setCurrentSeason] = useState(1);
   const [seasonData, setSeasonData] = useState<Season | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,16 +45,14 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
     async function loadMedia() {
       setLoading(true);
       try {
-        const [det, c, sim] = await Promise.all([
+        const [det, rec] = await Promise.all([
           fetchMediaDetails(mediaType, id, { signal: controller.signal }),
-          fetchMediaCredits(mediaType, id),
-          fetchSimilarMedia(mediaType, id),
+          fetchRecommendedMedia(mediaType, id, { signal: controller.signal }),
         ]);
 
         if (!controller.signal.aborted) {
           setDetails(det);
-          setCast(c);
-          setSimilar(sim);
+          setRecommended(rec);
           setLoading(false);
         }
       } catch {
@@ -158,7 +153,6 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
   const historyMatch = history.find((h) => h.item.id === details.id);
   const resumeSeason = historyMatch?.season || currentSeason || 1;
   const resumeEpisode = historyMatch?.episode || 1;
-  const activeSourceMeta = VIDEO_SOURCES.find((s) => s.id === videoSource) || VIDEO_SOURCES[0];
 
   const metaParts: React.ReactNode[] = [];
   if (details.vote_average > 0) {
@@ -191,25 +185,6 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
   }
   if (cert) {
     metaParts.push(<span key="cert">{cert}</span>);
-  }
-
-  const productionNames = (details.production_companies || [])
-    .slice(0, 4)
-    .map((c) => c.name)
-    .join(', ');
-
-  const factItems: { label: string; value: string }[] = [
-    { label: 'Status', value: details.status || 'Released' },
-    { label: 'Language', value: (details.original_language || 'en').toUpperCase() },
-  ];
-  if (details.budget && details.budget > 0) {
-    factItems.push({ label: 'Budget', value: `$${(details.budget / 1000000).toFixed(1)}M` });
-  }
-  if (details.revenue && details.revenue > 0) {
-    factItems.push({ label: 'Box office', value: `$${(details.revenue / 1000000).toFixed(1)}M` });
-  }
-  if (productionNames) {
-    factItems.push({ label: 'Production', value: productionNames });
   }
 
   return (
@@ -361,24 +336,6 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
 
       {/* Main Content */}
       <div className="relative z-10 flex flex-col gap-12 sm:gap-14 pt-6 sm:pt-8">
-        {/* Minimal Hairline Key Details Strip */}
-        <section className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 md:px-12">
-          <div className="border-t border-white/10 pt-6 grid grid-cols-2 sm:grid-cols-3 lg:flex lg:flex-wrap gap-x-10 gap-y-4">
-            {factItems.map((fact) => (
-              <div key={fact.label} className="min-w-0">
-                <p className="text-xs text-white/40">{fact.label}</p>
-                <p className="mt-0.5 text-sm text-white/90 tabular-nums truncate">
-                  {fact.value}
-                </p>
-              </div>
-            ))}
-            <div className="min-w-0">
-              <p className="text-xs text-white/40">Source</p>
-              <p className="mt-0.5 text-sm text-white/90 truncate">{activeSourceMeta.name}</p>
-            </div>
-          </div>
-        </section>
-
         {/* TV Episodes */}
         {mediaType === 'tv' && details.number_of_seasons ? (
           <section className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 md:px-12">
@@ -471,41 +428,10 @@ export const MediaDetailPage: React.FC<MediaDetailPageProps> = ({ mediaType, id 
           </section>
         ) : null}
 
-        {/* Cast Row */}
-        {cast.length > 0 && (
-          <section className="w-full max-w-[1440px] mx-auto px-5 sm:px-8 md:px-12">
-            <h2 className="mb-5 font-display text-xl sm:text-2xl font-semibold text-white">
-              Cast
-            </h2>
-            <div className="row-scroll flex gap-5 sm:gap-6 pb-2">
-              {cast.slice(0, 16).map((actor) => (
-                <div key={actor.id} className="w-20 sm:w-24 shrink-0">
-                  <div className="mb-2.5 aspect-square w-20 sm:w-24 overflow-hidden rounded-full bg-white/[0.06]">
-                    <img
-                      src={getActorAvatar(actor.profile_path)}
-                      alt={actor.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover object-top"
-                    />
-                  </div>
-                  <p className="truncate text-xs sm:text-[13px] font-medium text-white">
-                    {actor.name}
-                  </p>
-                  {actor.character && (
-                    <p className="truncate text-[11px] sm:text-xs text-white/45">
-                      {actor.character}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Similar Titles */}
-        {similar.length > 0 && (
+        {/* Recommended Titles */}
+        {recommended.length > 0 && (
           <div className="w-full max-w-[1440px] mx-auto">
-            <MediaRow kicker="More like this" title="Similar Titles" items={similar} />
+            <MediaRow kicker="Picked for you" title="Recommended" items={recommended} />
           </div>
         )}
       </div>

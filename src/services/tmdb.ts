@@ -388,6 +388,27 @@ export async function fetchSimilarMedia(type: 'movie' | 'tv', id: number): Promi
   }
 }
 
+export async function fetchRecommendedMedia(
+  type: 'movie' | 'tv',
+  id: number,
+  options: { signal?: AbortSignal } = {}
+): Promise<MediaItem[]> {
+  if (!Number.isFinite(id) || id <= 0) return [];
+  try {
+    const data = await fetchFromTmdb<{ results: MediaItem[] }>(
+      `/${type}/${id}/recommendations`,
+      {},
+      options
+    );
+    return (data.results || []).map((item) => ({
+      ...item,
+      media_type: item.media_type || type,
+    }));
+  } catch {
+    return [];
+  }
+}
+
 export async function fetchSeasonEpisodes(tvId: number, seasonNumber: number): Promise<Season | null> {
   if (!Number.isFinite(tvId) || tvId <= 0) return null;
   try {
