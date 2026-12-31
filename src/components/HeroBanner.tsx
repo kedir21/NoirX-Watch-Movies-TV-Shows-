@@ -33,13 +33,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items }) => {
 
   useEffect(() => {
     if (!currentItem) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const type = currentItem.media_type === 'tv' ? 'tv' : 'movie';
-    fetchMediaDetails(type, currentItem.id).then((d) => {
-      if (!cancelled) setDetails(d);
+    fetchMediaDetails(type, currentItem.id, { signal: controller.signal }).then((d) => {
+      if (!controller.signal.aborted && d) setDetails(d);
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [currentItem?.id]);
 

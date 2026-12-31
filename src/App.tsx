@@ -23,7 +23,7 @@ const AppContent: React.FC = () => {
     const activeSource = route.source || videoSource;
     return (
       <FullscreenPlayer
-        key={`player-${route.mediaType}-${route.id}-${route.season || 1}-${route.episode || 1}`}
+        key={`player-${activeSource}-${route.mediaType}-${route.id}-${route.season || 1}-${route.episode || 1}`}
         mediaType={route.mediaType}
         id={route.id}
         season={route.season}

@@ -6,7 +6,6 @@ interface VideoPlayerProps {
   tmdbId: number;
   season?: number;
   episode?: number;
-  progress?: number;
   source?: VideoSource;
 }
 
@@ -14,26 +13,10 @@ export function VideoPlayer({
   tmdbId,
   season,
   episode,
-  progress,
-  source = 'vidstuck',
+  source = 'bingeapi',
 }: VideoPlayerProps) {
   const mediaType = season && episode ? 'tv' : 'movie';
-  if (source === 'moviebox') {
-    return (
-      <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-zinc-800 flex items-center justify-center text-xs text-white/60 px-4 text-center">
-        Use fullscreen playback to resolve MovieBox MP4 streams and subtitles.
-      </div>
-    );
-  }
-
-  const embedUrl = getEmbedUrl(source, mediaType, tmdbId, season || 1, episode || 1, {
-    autoplay: true,
-    progress,
-    color: 'FFFFFF',
-    nextEpisode: true,
-    episodeSelector: true,
-    autoplayNextEpisode: true,
-  });
+  const embedUrl = getEmbedUrl(source, mediaType, tmdbId, season || 1, episode || 1);
 
   return (
     <div className="relative w-full aspect-video rounded-xl overflow-hidden bg-black border border-zinc-800">

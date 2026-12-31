@@ -102,36 +102,7 @@ export interface WatchProviderInfo {
   logo_path: string;
 }
 
-export type VideoSource = 'vidstuck' | 'vidy' | 'moviebox';
-
-export interface NormalizedSubtitle {
-  language: string;
-  code?: string;
-  format: 'vtt' | 'srt';
-  url: string;
-  isBlob?: boolean;
-}
-
-export interface NormalizedVideoSource {
-  quality: string;
-  format: 'mp4';
-  url: string;
-  subtitles: NormalizedSubtitle[];
-}
-
-export interface NormalizedProviderResponse {
-  provider: 'MovieBox';
-  success: boolean;
-  unavailable?: boolean;
-  error?: string;
-  matched?: {
-    subject_id: string;
-    title: string;
-    release_date?: string | null;
-    type?: string;
-  };
-  sources: NormalizedVideoSource[];
-}
+export type VideoSource = 'bingeapi' | 'vidstuck';
 
 export interface WatchlistEntry {
   item: MediaItem;

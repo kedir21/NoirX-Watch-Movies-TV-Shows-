@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { User, Palette, Play, History, Key, Trash2, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_TMDB_KEY, getTmdbApiKey, setTmdbApiKey, getPosterUrl } from '../services/tmdb';
 import { VIDEO_SOURCES } from '../services/streaming';
-import { checkMovieBoxAvailability } from '../services/moviebox';
 import { NoirXLogo } from '../components/NoirXLogo';
 
 type SettingsTab = 'account' | 'appearance' | 'player' | 'history';
@@ -11,26 +10,10 @@ type SettingsTab = 'account' | 'appearance' | 'player' | 'history';
 export const SettingsPage: React.FC = () => {
   const { history, clearHistory, watchlist, navigate, showToast, videoSource, setVideoSource } = useApp();
   const [tab, setTab] = useState<SettingsTab>('account');
-  const [movieBoxStatus, setMovieBoxStatus] = useState<{
-    available: boolean;
-    configured: boolean;
-    reason: string;
-  } | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState(() => {
     const current = getTmdbApiKey();
     return current === DEFAULT_TMDB_KEY ? '' : current;
   });
-
-  useEffect(() => {
-    if (tab !== 'player') return;
-    let active = true;
-    checkMovieBoxAvailability().then((status) => {
-      if (active) setMovieBoxStatus(status);
-    });
-    return () => {
-      active = false;
-    };
-  }, [tab]);
 
   const navTabs: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
     { id: 'account', label: 'Account', icon: <User size={16} /> },
@@ -172,17 +155,13 @@ export const SettingsPage: React.FC = () => {
                 Choose your default video source before launching playback.
               </p>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-3 max-w-2xl">
+              <div className="mt-6 grid gap-3 sm:grid-cols-2 max-w-2xl">
                 {VIDEO_SOURCES.map((src) => {
                   const isSelected = videoSource === src.id;
                   const badgeLabel = isSelected
                     ? 'Selected'
-                    : src.id === 'vidstuck'
+                    : src.id === 'bingeapi'
                     ? 'Default'
-                    : src.id === 'moviebox'
-                    ? movieBoxStatus?.available
-                      ? 'Ready'
-                      : 'Optional'
                     : 'Backup';
                   return (
                     <button
@@ -227,16 +206,8 @@ export const SettingsPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-xs text-white/50 leading-relaxed">
-                  VidStuck is selected by default for fast multi-server streaming. Switch to Vidy for autoplay and episode selection, or MovieBox for direct MP4 playback with WebVTT subtitles.
+                  BingeAPI is selected by default for movie and TV streaming. Switch to VidStuck anytime as a backup multi-server source.
                 </p>
-                {movieBoxStatus && (
-                  <p className="border-t border-white/8 pt-3 text-xs text-white/50">
-                    MovieBox status:{' '}
-                    <span className="text-white/85">
-                      {movieBoxStatus.available ? 'Available' : movieBoxStatus.reason}
-                    </span>
-                  </p>
-                )}
               </div>
             </div>
           )}

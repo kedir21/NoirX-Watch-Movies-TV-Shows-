@@ -3,7 +3,7 @@ import { AppRoute, HistoryEntry, MediaItem, VideoSource, WatchlistEntry } from '
 
 interface AppContextType {
   route: AppRoute;
-  navigate: (newRoute: AppRoute) => void;
+  navigate: (newRoute: AppRoute, replace?: boolean) => void;
   exitPlayback: (fallbackMediaType?: 'movie' | 'tv', fallbackId?: number) => void;
   videoSource: VideoSource;
   setVideoSource: (source: VideoSource) => void;
@@ -57,7 +57,7 @@ function parsePathToRoute(pathname: string, search: string = ''): AppRoute {
     const queryParams = new URLSearchParams(search);
     const srcParam = queryParams.get('source');
     const source: VideoSource | undefined =
-      srcParam === 'vidstuck' || srcParam === 'vidy' || srcParam === 'moviebox'
+      srcParam === 'bingeapi' || srcParam === 'vidstuck'
         ? srcParam
         : undefined;
     return { type: 'watch', mediaType, id, season, episode, source };
@@ -104,11 +104,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [videoSource, setVideoSourceState] = useState<VideoSource>(() => {
     try {
       const saved = localStorage.getItem('noirx_video_source');
-      if (saved === 'vidstuck' || saved === 'vidy' || saved === 'moviebox') return saved;
+      if (saved === 'bingeapi' || saved === 'vidstuck') return saved;
     } catch {
       // ignore storage errors
     }
-    return 'vidstuck';
+    return 'bingeapi';
   });
 
   const inAppHistoryDepthRef = useRef(0);
@@ -143,15 +143,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const navigate = (newRoute: AppRoute) => {
+  const navigate = (newRoute: AppRoute, replace = false) => {
     setRoute(newRoute);
     const newPath = routeToPath(newRoute);
     if (
       typeof window !== 'undefined' &&
       `${window.location.pathname}${window.location.search}` !== newPath
     ) {
-      window.history.pushState({ noirxDepth: inAppHistoryDepthRef.current + 1 }, '', newPath);
-      inAppHistoryDepthRef.current += 1;
+      if (replace) {
+        window.history.replaceState({ noirxDepth: inAppHistoryDepthRef.current }, '', newPath);
+      } else {
+        window.history.pushState({ noirxDepth: inAppHistoryDepthRef.current + 1 }, '', newPath);
+        inAppHistoryDepthRef.current += 1;
+      }
     }
     if (newRoute.type !== 'watch') {
       window.scrollTo({ top: 0, behavior: 'smooth' });

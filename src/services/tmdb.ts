@@ -3,6 +3,17 @@ import { CastMember, Genre, MediaItem, Season, WatchProviderInfo } from '../type
 export const DEFAULT_TMDB_KEY = 'a07e22bc18f5cb106bfe4cc1f83ad8ed';
 const BASE_URL = 'https://api.themoviedb.org/3';
 
+const TMDB_CACHE_TTL_MS = 5 * 60 * 1000;
+const TMDB_TIMEOUT_MS = 10_000;
+
+interface TmdbCacheEntry {
+  expiresAt: number;
+  data: unknown;
+}
+
+const tmdbCache = new Map<string, TmdbCacheEntry>();
+const inFlightTmdbRequests = new Map<string, Promise<unknown>>();
+
 export function getTmdbApiKey(): string {
   try {
     const custom = localStorage.getItem('noirx_tmdb_key');
@@ -14,14 +25,15 @@ export function getTmdbApiKey(): string {
 }
 
 export function setTmdbApiKey(key: string) {
+  tmdbCache.clear();
   try {
     if (!key.trim()) {
       localStorage.removeItem('noirx_tmdb_key');
     } else {
       localStorage.setItem('noirx_tmdb_key', key.trim());
     }
-  } catch (e) {
-    console.error('Failed to save TMDB key', e);
+  } catch {
+    // ignore storage errors
   }
 }
 
@@ -69,10 +81,41 @@ export function getCertification(item: MediaItem | null): string {
   return usTv || '';
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchSingleAttempt<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TMDB_TIMEOUT_MS);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const err = new Error(`TMDB API error: ${response.status} ${response.statusText}`) as Error & {
+        status?: number;
+      };
+      err.status = response.status;
+      throw err;
+    }
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchFromTmdb<T>(
   endpoint: string,
-  params: Record<string, string | number> = {}
+  params: Record<string, string | number> = {},
+  options: { signal?: AbortSignal } = {}
 ): Promise<T> {
+  if (options.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
   const apiKey = getTmdbApiKey();
   const searchParams = new URLSearchParams({
     api_key: apiKey,
@@ -83,11 +126,61 @@ async function fetchFromTmdb<T>(
   });
 
   const url = `${BASE_URL}${endpoint}?${searchParams.toString()}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`TMDB API error: ${response.status} ${response.statusText}`);
+  const cached = tmdbCache.get(url);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data as T;
   }
-  return response.json();
+
+  let sharedPromise = inFlightTmdbRequests.get(url) as Promise<T> | undefined;
+  if (!sharedPromise) {
+    sharedPromise = (async () => {
+      const maxAttempts = 3;
+      let lastErr: unknown;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        try {
+          const data = await fetchSingleAttempt<T>(url);
+          tmdbCache.set(url, {
+            expiresAt: Date.now() + TMDB_CACHE_TTL_MS,
+            data,
+          });
+          return data;
+        } catch (err) {
+          lastErr = err;
+          const status = (err as { status?: number })?.status;
+          const isRetryable =
+            status === undefined || status === 429 || (status >= 500 && status <= 599);
+          if (!isRetryable || attempt === maxAttempts - 1) {
+            throw err;
+          }
+          await delay(300 * (attempt + 1));
+        }
+      }
+      throw lastErr;
+    })().finally(() => {
+      inFlightTmdbRequests.delete(url);
+    });
+
+    inFlightTmdbRequests.set(url, sharedPromise);
+  }
+
+  if (!options.signal) {
+    return sharedPromise;
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    options.signal!.addEventListener('abort', onAbort, { once: true });
+    sharedPromise!.then(
+      (data) => {
+        options.signal!.removeEventListener('abort', onAbort);
+        resolve(data);
+      },
+      (err) => {
+        options.signal!.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
 }
 
 export async function fetchTrending(
@@ -102,8 +195,7 @@ export async function fetchTrending(
       ...item,
       media_type: item.media_type || (item.title ? 'movie' : 'tv'),
     }));
-  } catch (err) {
-    console.error('Failed to fetch trending', err);
+  } catch {
     return [];
   }
 }
@@ -129,8 +221,7 @@ export async function fetchPopularMovies(
       results: (data.results || []).map((m) => ({ ...m, media_type: 'movie' })),
       totalPages: Math.min(data.total_pages || 1, 500),
     };
-  } catch (err) {
-    console.error('Failed to fetch popular movies', err);
+  } catch {
     return { results: [], totalPages: 1 };
   }
 }
@@ -139,8 +230,7 @@ export async function fetchNowPlayingMovies(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/movie/now_playing', { page });
     return (data.results || []).map((m) => ({ ...m, media_type: 'movie' }));
-  } catch (err) {
-    console.error('Failed to fetch now playing movies', err);
+  } catch {
     return [];
   }
 }
@@ -149,8 +239,7 @@ export async function fetchTopRatedMovies(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/movie/top_rated', { page });
     return (data.results || []).map((m) => ({ ...m, media_type: 'movie' }));
-  } catch (err) {
-    console.error('Failed to fetch top rated', err);
+  } catch {
     return [];
   }
 }
@@ -159,8 +248,7 @@ export async function fetchUpcomingMovies(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/movie/upcoming', { page });
     return (data.results || []).map((m) => ({ ...m, media_type: 'movie' }));
-  } catch (err) {
-    console.error('Failed to fetch upcoming', err);
+  } catch {
     return [];
   }
 }
@@ -187,8 +275,7 @@ export async function fetchPopularTV(
       results: (data.results || []).map((t) => ({ ...t, media_type: 'tv' })),
       totalPages: Math.min(data.total_pages || 1, 500),
     };
-  } catch (err) {
-    console.error('Failed to fetch popular TV', err);
+  } catch {
     return { results: [], totalPages: 1 };
   }
 }
@@ -197,8 +284,7 @@ export async function fetchTopRatedTV(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/tv/top_rated', { page });
     return (data.results || []).map((t) => ({ ...t, media_type: 'tv' }));
-  } catch (err) {
-    console.error('Failed to fetch top rated TV', err);
+  } catch {
     return [];
   }
 }
@@ -207,8 +293,7 @@ export async function fetchOnTheAirTV(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/tv/on_the_air', { page });
     return (data.results || []).map((t) => ({ ...t, media_type: 'tv' }));
-  } catch (err) {
-    console.error('Failed to fetch on the air TV', err);
+  } catch {
     return [];
   }
 }
@@ -217,8 +302,7 @@ export async function fetchAiringTodayTV(page = 1): Promise<MediaItem[]> {
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>('/tv/airing_today', { page });
     return (data.results || []).map((t) => ({ ...t, media_type: 'tv' }));
-  } catch (err) {
-    console.error('Failed to fetch airing today TV', err);
+  } catch {
     return [];
   }
 }
@@ -238,8 +322,7 @@ export async function fetchWatchProviders(
       }
     });
     return map;
-  } catch (err) {
-    console.error('Failed to fetch watch providers', err);
+  } catch {
     return {};
   }
 }
@@ -256,57 +339,61 @@ export async function fetchProviderItems(
       include_adult: 'false',
     });
     return (data.results || []).map((item) => ({ ...item, media_type: mediaType }));
-  } catch (err) {
-    console.error('Failed to fetch provider items', err);
+  } catch {
     return [];
   }
 }
 
 export async function fetchMediaDetails(
   type: 'movie' | 'tv',
-  id: number
+  id: number,
+  options: { signal?: AbortSignal } = {}
 ): Promise<MediaItem | null> {
+  if (!Number.isFinite(id) || id <= 0) return null;
   try {
-    const data = await fetchFromTmdb<MediaItem>(`/${type}/${id}`, {
-      append_to_response: 'images,credits,similar,recommendations,content_ratings,release_dates',
-      include_image_language: 'en,null',
-    });
+    const data = await fetchFromTmdb<MediaItem>(
+      `/${type}/${id}`,
+      {
+        append_to_response: 'images,credits,similar,recommendations,content_ratings,release_dates',
+        include_image_language: 'en,null',
+      },
+      options
+    );
     return {
       ...data,
       media_type: type,
     };
-  } catch (err) {
-    console.error(`Failed to fetch ${type} ${id} details`, err);
+  } catch {
     return null;
   }
 }
 
 export async function fetchMediaCredits(type: 'movie' | 'tv', id: number): Promise<CastMember[]> {
+  if (!Number.isFinite(id) || id <= 0) return [];
   try {
     const data = await fetchFromTmdb<{ cast: CastMember[] }>(`/${type}/${id}/credits`);
     return data.cast || [];
-  } catch (err) {
-    console.error(`Failed to fetch credits for ${type} ${id}`, err);
+  } catch {
     return [];
   }
 }
 
 export async function fetchSimilarMedia(type: 'movie' | 'tv', id: number): Promise<MediaItem[]> {
+  if (!Number.isFinite(id) || id <= 0) return [];
   try {
     const data = await fetchFromTmdb<{ results: MediaItem[] }>(`/${type}/${id}/similar`);
     return (data.results || []).map((item) => ({ ...item, media_type: type }));
-  } catch (err) {
-    console.error(`Failed to fetch similar for ${type} ${id}`, err);
+  } catch {
     return [];
   }
 }
 
 export async function fetchSeasonEpisodes(tvId: number, seasonNumber: number): Promise<Season | null> {
+  if (!Number.isFinite(tvId) || tvId <= 0) return null;
   try {
     const data = await fetchFromTmdb<Season>(`/tv/${tvId}/season/${seasonNumber}`);
     return data;
-  } catch (err) {
-    console.error(`Failed to fetch season ${seasonNumber} for TV ${tvId}`, err);
+  } catch {
     return null;
   }
 }
@@ -332,8 +419,7 @@ export async function searchMulti(
       results: filtered,
       totalPages: Math.min(data.total_pages || 1, 100),
     };
-  } catch (err) {
-    console.error('Failed to search multi', err);
+  } catch {
     return { results: [], totalPages: 1 };
   }
 }
